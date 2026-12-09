@@ -58,17 +58,36 @@
     btn.dataset.label = old; btn.textContent = text;
     setTimeout(function () { btn.textContent = old; }, 1400);
   }
-  function copyText(text, btn) {
-    var done = function () { flash(btn, 'Copied'); };
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(text); done(); });
-    } else { fallbackCopy(text); done(); }
+  function escHtml(v) {
+    return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
-  function fallbackCopy(text) {
-    var t = el('textarea'); t.value = text; document.body.appendChild(t); t.select();
+  // Copies an HTML table (Excel, Sheets, Word keep <a> as real, clickable hyperlinks)
+  // plus a plain-text version for apps that only take text.
+  function copyRich(html, text, btn) {
+    var ok = false;
+    var onCopy = function (ev) {
+      ev.clipboardData.setData('text/html', html);
+      ev.clipboardData.setData('text/plain', text);
+      ev.preventDefault();
+      ok = true;
+    };
+    document.addEventListener('copy', onCopy);
     try { document.execCommand('copy'); } catch (e) {}
-    t.remove();
+    document.removeEventListener('copy', onCopy);
+    if (ok) return flash(btn, 'Copied');
+    if (navigator.clipboard && window.ClipboardItem) {
+      navigator.clipboard.write([new ClipboardItem({
+        'text/html': new Blob([html], { type: 'text/html' }),
+        'text/plain': new Blob([text], { type: 'text/plain' })
+      })]).then(function () { flash(btn, 'Copied'); }, function () { flash(btn, 'Copy failed'); });
+    } else { flash(btn, 'Copy failed'); }
   }
+  function htmlTable(rows) {
+    return '<html><head><meta charset="utf-8"></head><body><table>' + rows.map(function (cells) {
+      return '<tr>' + cells.map(function (c) { return '<td>' + c + '</td>'; }).join('') + '</tr>';
+    }).join('') + '</table></body></html>';
+  }
+  function linkHtml(url) { return url ? '<a href="' + escHtml(url) + '">' + escHtml(url) + '</a>' : ''; }
 
   // ---------- GitHub storage ----------
   function settings() {
@@ -368,15 +387,18 @@
   $('op').addEventListener('change', function (e) { state.operatorId = e.target.value; lsSet(LS.op, state.operatorId); renderGenerate(); });
   $('ids').addEventListener('input', renderGenerate);
 
+  // One line per row, in the same order as the pasted IDs; blank rows stay blank so they line up.
   $('copy-links').addEventListener('click', function (e) {
-    var links = state.rows.filter(function (r) { return r.url; }).map(function (r) { return r.url; });
-    if (!links.length) return flash(e.currentTarget, 'Nothing to copy');
-    copyText(links.join('\n'), e.currentTarget);
+    if (!state.rows.some(function (r) { return r.url; })) return flash(e.currentTarget, 'Nothing to copy');
+    var html = htmlTable(state.rows.map(function (r) { return [linkHtml(r.url)]; }));
+    var text = state.rows.map(function (r) { return r.url; }).join('\n');
+    copyRich(html, text, e.currentTarget);
   });
   $('copy-table').addEventListener('click', function (e) {
     if (!state.rows.length) return flash(e.currentTarget, 'Nothing to copy');
-    var lines = state.rows.map(function (r) { return [r.id, envLabel(r.env), excelCell(r)].join('\t'); });
-    copyText(lines.join('\n'), e.currentTarget);
+    var html = htmlTable(state.rows.map(function (r) { return [escHtml(r.id), escHtml(envLabel(r.env)), linkHtml(r.url)]; }));
+    var text = state.rows.map(function (r) { return [r.id, envLabel(r.env), r.url].join('\t'); }).join('\n');
+    copyRich(html, text, e.currentTarget);
   });
   $('dl-csv').addEventListener('click', function (e) {
     if (!state.rows.length) return flash(e.currentTarget, 'Nothing to export');
