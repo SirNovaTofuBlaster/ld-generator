@@ -64,8 +64,8 @@ textarea{padding:10px 12px;line-height:1.5;resize:vertical}
 table{width:100%;border-collapse:collapse;font-size:13px;min-width:680px}
 th{background:#F9FAFB;text-align:left;color:#4B5563;font-weight:600;padding:10px 12px;border-bottom:1px solid #E5E7EB}
 td{padding:10px 12px;border-bottom:1px solid #F3F4F6;vertical-align:top}
-.c-id{width:150px}.c-env{width:84px}.c-len{width:60px;text-align:right}.c-x{width:110px}
-td.id{font-family:"JetBrains Mono",monospace;font-size:12px;word-break:break-all}
+.c-id{width:1%;white-space:nowrap}.c-env{width:84px}.c-len{width:60px;text-align:right}.c-x{width:110px}
+td.id{font-family:"JetBrains Mono",monospace;font-size:12px;white-space:nowrap}
 td.link{font-family:"JetBrains Mono",monospace;font-size:11.5px;line-height:1.5;word-break:break-all}
 td.len{text-align:right;font-variant-numeric:tabular-nums;color:#4B5563}
 td.empty-row{text-align:center;color:#6B7280;padding:28px}
