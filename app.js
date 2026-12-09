@@ -1,0 +1,391 @@
+/* LD Generator: builds loader links by putting a game ID into {GAME_ID}.
+   Templates are used exactly as stored; nothing else in the URL is changed. */
+(function () {
+  'use strict';
+
+  var PLACEHOLDER = '{GAME_ID}';
+  var EXCEL_LIMIT = 255;
+  var SAFE_ID = /^[A-Za-z0-9_.~-]+$/;
+  var LS = { repo: 'ldg.repo', path: 'ldg.path', token: 'ldg.token', cache: 'ldg.cache', env: 'ldg.env', op: 'ldg.op' };
+
+  var state = {
+    operators: [],
+    sha: null,
+    connected: false,
+    env: lsGet(LS.env) || 'both',
+    operatorId: lsGet(LS.op) || '',
+    rows: []
+  };
+
+  // ---------- small helpers ----------
+  function $(id) { return document.getElementById(id); }
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
+  function el(tag, attrs, children) {
+    var n = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) {
+      if (k === 'text') n.textContent = attrs[k];
+      else if (k === 'class') n.className = attrs[k];
+      else if (k.indexOf('on') === 0) n.addEventListener(k.slice(2), attrs[k]);
+      else n.setAttribute(k, attrs[k]);
+    });
+    (children || []).forEach(function (c) { if (c) n.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+    return n;
+  }
+  function countPlaceholders(t) { return t ? t.split(PLACEHOLDER).length - 1 : 0; }
+  function buildUrl(template, id) {
+    // Replace the single {GAME_ID}; a function avoids "$" patterns in the ID being interpreted.
+    return template.replace(PLACEHOLDER, function () { return id; });
+  }
+  function b64encode(str) {
+    var bytes = new TextEncoder().encode(str), bin = '';
+    for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+  function b64decode(b64) {
+    var bin = atob(b64.replace(/\s/g, '')), bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+  function banner(kind, msg) {
+    var b = $('banner');
+    if (!msg) { b.hidden = true; b.innerHTML = ''; return; }
+    b.hidden = false; b.innerHTML = '';
+    b.appendChild(el('div', { class: 'banner ' + kind, text: msg }));
+  }
+  function flash(btn, text) {
+    var old = btn.dataset.label || btn.textContent;
+    btn.dataset.label = old; btn.textContent = text;
+    setTimeout(function () { btn.textContent = old; }, 1400);
+  }
+  function copyText(text, btn) {
+    var done = function () { flash(btn, 'Copied'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(text); done(); });
+    } else { fallbackCopy(text); done(); }
+  }
+  function fallbackCopy(text) {
+    var t = el('textarea'); t.value = text; document.body.appendChild(t); t.select();
+    try { document.execCommand('copy'); } catch (e) {}
+    t.remove();
+  }
+
+  // ---------- GitHub storage ----------
+  function settings() {
+    return {
+      repo: (lsGet(LS.repo) || '').trim(),
+      path: (lsGet(LS.path) || 'operators.json').trim(),
+      token: (lsGet(LS.token) || '').trim()
+    };
+  }
+  function apiUrl(s) {
+    var path = s.path.split('/').map(encodeURIComponent).join('/');
+    return 'https://api.github.com/repos/' + s.repo + '/contents/' + path;
+  }
+  function headers(s) {
+    return { 'Authorization': 'Bearer ' + s.token, 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
+  }
+
+  function load() {
+    var s = settings();
+    if (!s.repo || !s.token) {
+      useCache();
+      state.connected = false;
+      banner('warn', 'Not connected to the private database. Open Settings to add your data repo and token.' + (state.operators.length ? ' Showing the copy saved on this device.' : ''));
+      renderAll();
+      return Promise.resolve();
+    }
+    $('db-status').textContent = 'Loading…';
+    return fetch(apiUrl(s) + '?t=' + Date.now(), { headers: headers(s), cache: 'no-store' })
+      .then(function (r) {
+        if (r.status === 404) throw new Error('Could not find ' + s.path + ' in ' + s.repo + '. Check the repo name, file path and that the token can access that repo.');
+        if (r.status === 401) throw new Error('GitHub rejected the token. It may have expired; make a new one in Settings.');
+        if (!r.ok) throw new Error('GitHub returned ' + r.status + ' while loading.');
+        return r.json();
+      })
+      .then(function (j) {
+        var data = JSON.parse(b64decode(j.content));
+        state.operators = Array.isArray(data.operators) ? data.operators : [];
+        state.sha = j.sha;
+        state.connected = true;
+        lsSet(LS.cache, JSON.stringify(state.operators));
+        banner(null);
+        renderAll();
+      })
+      .catch(function (err) {
+        useCache();
+        state.connected = false;
+        banner('err', err.message + (state.operators.length ? ' Showing the copy saved on this device.' : ''));
+        renderAll();
+      });
+  }
+
+  function useCache() {
+    try { state.operators = JSON.parse(lsGet(LS.cache) || '[]') || []; } catch (e) { state.operators = []; }
+  }
+
+  function save(next, message) {
+    var s = settings();
+    if (!state.connected) return Promise.reject(new Error('Connect the private database in Settings before making changes.'));
+    var body = JSON.stringify({ operators: next }, null, 2) + '\n';
+    return fetch(apiUrl(s), {
+      method: 'PUT',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, headers(s)),
+      body: JSON.stringify({ message: message, content: b64encode(body), sha: state.sha })
+    }).then(function (r) {
+      if (r.status === 409 || r.status === 422) {
+        return load().then(function () { throw new Error('The database changed somewhere else, so it has been reloaded. Please make your change again.'); });
+      }
+      if (r.status === 403 || r.status === 401) throw new Error('The token can read but not save. Give it Contents: Read and write on the data repo.');
+      if (!r.ok) throw new Error('GitHub returned ' + r.status + ' while saving.');
+      return r.json();
+    }).then(function (j) {
+      state.sha = j.content.sha;
+      state.operators = next;
+      lsSet(LS.cache, JSON.stringify(next));
+      renderAll();
+    });
+  }
+
+  // ---------- views ----------
+  function showView(name) {
+    ['generate', 'database', 'settings'].forEach(function (v) { $('view-' + v).hidden = v !== name; });
+    document.querySelectorAll('.tab').forEach(function (t) { t.classList.toggle('is-on', t.dataset.view === name); });
+  }
+
+  function currentOperator() {
+    return state.operators.find(function (o) { return o.id === state.operatorId; }) || state.operators[0] || null;
+  }
+
+  function renderAll() {
+    renderOperatorSelect();
+    renderDatabase();
+    renderGenerate();
+  }
+
+  function renderOperatorSelect() {
+    var sel = $('op');
+    sel.innerHTML = '';
+    if (!state.operators.length) {
+      sel.appendChild(el('option', { value: '', text: 'No operators yet' }));
+      sel.disabled = true;
+      return;
+    }
+    sel.disabled = false;
+    state.operators.forEach(function (o) {
+      sel.appendChild(el('option', { value: o.id, text: o.name + ' · ' + o.code }));
+    });
+    var op = currentOperator();
+    sel.value = op ? op.id : '';
+    state.operatorId = sel.value;
+  }
+
+  function envList() { return state.env === 'both' ? ['prod', 'staging'] : [state.env]; }
+  function envLabel(e) { return e === 'prod' ? 'Prod' : 'Staging'; }
+
+  function computeRows() {
+    var op = currentOperator();
+    var ids = $('ids').value.split(/[\r\n,]+/).map(function (x) { return x.trim(); }).filter(Boolean);
+    var rows = [];
+    ids.forEach(function (id) {
+      envList().forEach(function (env) {
+        var tpl = op ? (op[env] || '') : '';
+        var ok = SAFE_ID.test(id) && countPlaceholders(tpl) === 1;
+        var url = ok ? buildUrl(tpl, id) : '';
+        rows.push({
+          id: id, env: env, operator: op ? op.name : '', url: url,
+          kind: !url ? 'bad' : (url.length > EXCEL_LIMIT ? 'long' : 'ok')
+        });
+      });
+    });
+    return rows;
+  }
+
+  function renderGenerate() {
+    document.querySelectorAll('.pill').forEach(function (p) { p.classList.toggle('is-on', p.dataset.env === state.env); });
+
+    var op = currentOperator();
+    var tl = $('tpl-list'); tl.innerHTML = '';
+    if (!op) tl.appendChild(el('div', { class: 'hint', text: 'Add an operator in the Operators database tab.' }));
+    else envList().forEach(function (env) {
+      tl.appendChild(el('div', { class: 'tpl' }, [
+        el('span', { text: env === 'prod' ? 'Production' : 'Staging' }),
+        el('div', { class: 'codebox', text: op[env] || '(no template saved)' })
+      ]));
+    });
+
+    var rows = state.rows = computeRows();
+    var tb = $('rows'); tb.innerHTML = '';
+    if (!rows.length) {
+      tb.appendChild(el('tr', null, [el('td', { class: 'empty-row', colspan: '5', text: 'Paste one or more game IDs on the left to build their links.' })]));
+    }
+    rows.forEach(function (r) {
+      var linkCell = r.url
+        ? el('a', { href: r.url, target: '_blank', rel: 'noopener noreferrer', text: r.url })
+        : el('span', { class: 'blank', text: 'blank' });
+      var badgeText = r.kind === 'ok' ? 'Hyperlink' : r.kind === 'long' ? 'URL text' : 'Blank';
+      tb.appendChild(el('tr', null, [
+        el('td', { class: 'id', text: r.id }),
+        el('td', { text: envLabel(r.env) }),
+        el('td', { class: 'link' }, [linkCell]),
+        el('td', { class: 'len', text: r.url ? String(r.url.length) : '—' }),
+        el('td', null, [el('span', { class: 'badge ' + r.kind, text: badgeText })])
+      ]));
+    });
+    var good = rows.filter(function (r) { return r.url; }).length;
+    $('summary').textContent = rows.length
+      ? rows.length + ' rows · ' + good + ' with links · ' + (rows.length - good) + ' blank'
+      : 'Paste a game ID to start.';
+  }
+
+  // Excel cell: HYPERLINK formula when it fits, otherwise the full URL as text. Blank stays blank.
+  function excelCell(r) {
+    if (!r.url) return '';
+    if (r.url.length > EXCEL_LIMIT) return r.url;
+    var q = r.url.replace(/"/g, '""');
+    return '=HYPERLINK("' + q + '","' + q + '")';
+  }
+  function csvField(v) { return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
+
+  function renderDatabase() {
+    var chip = $('db-status');
+    chip.textContent = state.connected
+      ? 'Private database · ' + state.operators.length + (state.operators.length === 1 ? ' operator' : ' operators')
+      : 'Not connected';
+    chip.classList.toggle('on', state.connected);
+
+    var list = $('op-list'); list.innerHTML = '';
+    if (!state.operators.length) list.appendChild(el('div', { class: 'empty', text: 'No operators yet. Add one below.' }));
+    state.operators.forEach(function (o) {
+      list.appendChild(el('div', { class: 'op' }, [
+        el('div', { class: 'op-head' }, [
+          el('div', { class: 'op-name' }, [el('strong', { text: o.name }), el('code', { text: o.code })]),
+          el('div', { class: 'btns' }, [
+            el('button', { type: 'button', class: 'btn sm', text: 'Edit', onclick: function () { startEdit(o); } }),
+            el('button', { type: 'button', class: 'btn sm danger', text: 'Remove', onclick: function () { removeOperator(o); } })
+          ])
+        ]),
+        el('div', { class: 'grid2' }, [
+          el('div', { class: 'tpl' }, [el('span', { class: 'env-prod', text: 'Production loader' }), el('div', { class: 'codebox', text: o.prod || '(none)' })]),
+          el('div', { class: 'tpl' }, [el('span', { class: 'env-stg', text: 'Staging loader' }), el('div', { class: 'codebox', text: o.staging || '(none)' })])
+        ])
+      ]));
+    });
+  }
+
+  // ---------- operator form ----------
+  function formMsg(text, kind) { var m = $('form-msg'); m.textContent = text; m.className = 'hint' + (kind ? ' ' + kind : ''); }
+  function resetForm() {
+    ['f-id', 'f-name', 'f-code', 'f-prod', 'f-staging'].forEach(function (i) { $(i).value = ''; });
+    $('form-title').textContent = 'Add operator';
+    $('form-submit').textContent = 'Add operator';
+    $('form-cancel').hidden = true;
+  }
+  function startEdit(o) {
+    $('f-id').value = o.id; $('f-name').value = o.name; $('f-code').value = o.code;
+    $('f-prod').value = o.prod || ''; $('f-staging').value = o.staging || '';
+    $('form-title').textContent = 'Edit ' + o.name;
+    $('form-submit').textContent = 'Save changes';
+    $('form-cancel').hidden = false;
+    formMsg('Editing ' + o.name + '. Templates are saved exactly as typed.');
+    $('op-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  function removeOperator(o) {
+    if (!state.connected) { banner('err', 'Connect the private database in Settings before making changes.'); return; }
+    if (!window.confirm('Remove ' + o.name + ' (' + o.code + ') from the database?')) return;
+    var next = state.operators.filter(function (x) { return x.id !== o.id; });
+    save(next, 'Remove operator ' + o.name).then(function () { banner('ok', 'Removed ' + o.name + '.'); },
+      function (e) { banner('err', e.message); });
+  }
+
+  $('op-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    // Templates are taken exactly as pasted, apart from stray whitespace/newlines at the ends.
+    var id = $('f-id').value;
+    var name = $('f-name').value.trim();
+    var code = $('f-code').value.trim();
+    var prod = $('f-prod').value.trim();
+    var staging = $('f-staging').value.trim();
+    if (!name || !code) return formMsg('Display name and operator code are required.', 'err');
+    if (!prod && !staging) return formMsg('Add at least one loader template.', 'err');
+    if (prod && countPlaceholders(prod) !== 1) return formMsg('The production template needs {GAME_ID} exactly once.', 'err');
+    if (staging && countPlaceholders(staging) !== 1) return formMsg('The staging template needs {GAME_ID} exactly once.', 'err');
+    if (/\s/.test(prod) || /\s/.test(staging)) return formMsg('A template contains a space or line break inside the URL.', 'err');
+    var clash = state.operators.find(function (o) { return o.code.toLowerCase() === code.toLowerCase() && o.id !== id; });
+    if (clash) return formMsg('Another operator already uses the code ' + code + '.', 'err');
+
+    var entry = { id: id || (code.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-' + Date.now().toString(36)), name: name, code: code, prod: prod, staging: staging };
+    var next = id
+      ? state.operators.map(function (o) { return o.id === id ? entry : o; })
+      : state.operators.concat([entry]);
+    var btn = $('form-submit'); btn.disabled = true;
+    save(next, (id ? 'Update' : 'Add') + ' operator ' + name).then(function () {
+      resetForm();
+      formMsg((id ? 'Saved ' : 'Added ') + name + '. It is in the Generate dropdown.', 'ok');
+    }, function (err) { formMsg(err.message, 'err'); }).then(function () { btn.disabled = false; });
+  });
+  $('form-cancel').addEventListener('click', function () { resetForm(); formMsg(''); });
+
+  // ---------- settings ----------
+  function fillSettings() {
+    var s = settings();
+    $('s-repo').value = s.repo; $('s-path').value = s.path; $('s-token').value = s.token ? '••••••••' : '';
+  }
+  $('settings-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var repo = $('s-repo').value.trim(), path = $('s-path').value.trim() || 'operators.json', tok = $('s-token').value.trim();
+    var msg = $('settings-msg');
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) { msg.textContent = 'Repo should look like owner/name.'; msg.className = 'hint err'; return; }
+    lsSet(LS.repo, repo); lsSet(LS.path, path);
+    if (tok && tok !== '••••••••') lsSet(LS.token, tok);
+    msg.textContent = 'Connecting…'; msg.className = 'hint';
+    load().then(function () {
+      if (state.connected) { msg.textContent = 'Connected. ' + state.operators.length + ' operators loaded.'; msg.className = 'hint ok'; fillSettings(); }
+      else { msg.textContent = 'Could not connect; see the message at the top.'; msg.className = 'hint err'; }
+    });
+  });
+  $('s-forget').addEventListener('click', function () {
+    lsSet(LS.token, null); $('s-token').value = '';
+    state.connected = false;
+    $('settings-msg').textContent = 'Token removed from this browser.'; $('settings-msg').className = 'hint';
+    renderAll();
+  });
+
+  // ---------- generate controls ----------
+  document.querySelectorAll('.tab').forEach(function (t) {
+    t.addEventListener('click', function () { showView(t.dataset.view); if (t.dataset.view === 'settings') fillSettings(); });
+  });
+  document.querySelectorAll('.pill').forEach(function (p) {
+    p.addEventListener('click', function () { state.env = p.dataset.env; lsSet(LS.env, state.env); renderGenerate(); });
+  });
+  $('op').addEventListener('change', function (e) { state.operatorId = e.target.value; lsSet(LS.op, state.operatorId); renderGenerate(); });
+  $('ids').addEventListener('input', renderGenerate);
+
+  $('copy-links').addEventListener('click', function (e) {
+    var links = state.rows.filter(function (r) { return r.url; }).map(function (r) { return r.url; });
+    if (!links.length) return flash(e.currentTarget, 'Nothing to copy');
+    copyText(links.join('\n'), e.currentTarget);
+  });
+  $('copy-table').addEventListener('click', function (e) {
+    if (!state.rows.length) return flash(e.currentTarget, 'Nothing to copy');
+    var lines = state.rows.map(function (r) { return [r.id, envLabel(r.env), excelCell(r)].join('\t'); });
+    copyText(lines.join('\n'), e.currentTarget);
+  });
+  $('dl-csv').addEventListener('click', function (e) {
+    if (!state.rows.length) return flash(e.currentTarget, 'Nothing to export');
+    var op = currentOperator();
+    var lines = [['Game ID', 'Operator', 'Operator code', 'Loader', 'Link'].join(',')];
+    state.rows.forEach(function (r) {
+      lines.push([r.id, r.operator, op ? op.code : '', envLabel(r.env), excelCell(r)].map(csvField).join(','));
+    });
+    var blob = new Blob(['﻿' + lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
+    var a = el('a', { href: URL.createObjectURL(blob), download: 'ld-links-' + (op ? op.code : 'export') + '.csv' });
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  });
+
+  // Exposed for tests only.
+  window.LDG = { buildUrl: buildUrl, countPlaceholders: countPlaceholders, excelCell: excelCell, SAFE_ID: SAFE_ID };
+
+  load();
+})();

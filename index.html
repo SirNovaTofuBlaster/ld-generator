@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>LD Generator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <div class="brand">
+      <div class="logo">LD</div>
+      <div>
+        <div class="brand-name">LD Generator</div>
+        <div class="brand-sub">Loader link builder</div>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="Sections">
+      <button type="button" class="tab is-on" data-view="generate">Generate</button>
+      <button type="button" class="tab" data-view="database">Operators database</button>
+      <button type="button" class="tab" data-view="settings">Settings</button>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap" id="banner" hidden></div>
+
+<main class="wrap">
+  <!-- GENERATE -->
+  <section id="view-generate" class="view">
+    <div class="cols">
+      <div class="card side">
+        <h1>Build links</h1>
+        <div class="field">
+          <label for="op">Operator</label>
+          <select id="op"></select>
+        </div>
+        <div class="field">
+          <span class="lbl">Loader</span>
+          <div class="pills" role="group" aria-label="Loader environment">
+            <button type="button" class="pill" data-env="prod">Production</button>
+            <button type="button" class="pill" data-env="staging">Staging</button>
+            <button type="button" class="pill is-on" data-env="both">Both</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="ids">Game IDs</label>
+          <textarea id="ids" rows="8" spellcheck="false" placeholder="One per line, or comma separated&#10;BP_ThaiFlower&#10;BP_Ted"></textarea>
+          <span class="hint">Pasted exactly as typed, capitalisation kept. Letters, numbers, _ - . ~ only.</span>
+        </div>
+        <div class="tpl-box">
+          <span class="caps">Template in use</span>
+          <div id="tpl-list"></div>
+        </div>
+      </div>
+
+      <div class="card main">
+        <div class="row-between">
+          <div>
+            <h2>Generated links</h2>
+            <div class="muted" id="summary">Paste a game ID to start.</div>
+          </div>
+          <div class="btns">
+            <button type="button" class="btn" id="copy-links">Copy links</button>
+            <button type="button" class="btn" id="copy-table">Copy table for Excel</button>
+            <button type="button" class="btn primary" id="dl-csv">Download CSV</button>
+          </div>
+        </div>
+        <div class="table-box">
+          <table>
+            <thead>
+              <tr>
+                <th class="c-id">Game ID</th>
+                <th class="c-env">Loader</th>
+                <th>Link</th>
+                <th class="c-len">Chars</th>
+                <th class="c-x">Excel</th>
+              </tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <div class="legend">
+          <span><i class="dot ok"></i>Hyperlink: 255 characters or fewer</span>
+          <span><i class="dot long"></i>URL text: over 255, link kept in full, shown as text in Excel</span>
+          <span><i class="dot bad"></i>Blank: ID not URL-safe, or no template</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- DATABASE -->
+  <section id="view-database" class="view" hidden>
+    <div class="card">
+      <div class="row-between">
+        <div>
+          <h1>Operators</h1>
+          <div class="muted">Each operator appears in the Generate dropdown. <code>{GAME_ID}</code> is the only part that gets replaced.</div>
+        </div>
+        <span class="chip" id="db-status">Not connected</span>
+      </div>
+      <div id="op-list" class="op-list"></div>
+    </div>
+
+    <form class="card" id="op-form" novalidate>
+      <h2 id="form-title">Add operator</h2>
+      <input type="hidden" id="f-id">
+      <div class="grid2">
+        <div class="field">
+          <label for="f-name">Display name</label>
+          <input id="f-name" placeholder="e.g. Dabble" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="f-code">Operator code</label>
+          <input id="f-code" class="mono" placeholder="e.g. dabbleuk" autocomplete="off">
+        </div>
+      </div>
+      <div class="field">
+        <label for="f-prod">Production loader template</label>
+        <textarea id="f-prod" class="mono" rows="3" spellcheck="false" placeholder="https://…/loader.aspx?game={GAME_ID}&amp;affiliate=…"></textarea>
+      </div>
+      <div class="field">
+        <label for="f-staging">Staging loader template</label>
+        <textarea id="f-staging" class="mono" rows="3" spellcheck="false" placeholder="https://…/loader.aspx?…game={GAME_ID}…"></textarea>
+      </div>
+      <div class="row-between">
+        <span class="hint" id="form-msg">Paste the full loader URL and put {GAME_ID} where the game code goes. Each template needs {GAME_ID} exactly once.</span>
+        <div class="btns">
+          <button type="button" class="btn" id="form-cancel" hidden>Cancel</button>
+          <button type="submit" class="btn primary" id="form-submit">Add operator</button>
+        </div>
+      </div>
+    </form>
+  </section>
+
+  <!-- SETTINGS -->
+  <section id="view-settings" class="view" hidden>
+    <form class="card" id="settings-form" novalidate>
+      <h1>Connect the private database</h1>
+      <p class="muted">Operators live in <code>operators.json</code> in a private GitHub repo. This browser reads and saves it with a GitHub token that stays on this device only.</p>
+      <div class="grid2">
+        <div class="field">
+          <label for="s-repo">Data repo (owner/name)</label>
+          <input id="s-repo" class="mono" placeholder="SirNovaTofuBlaster/ld-generator-data" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="s-path">File path</label>
+          <input id="s-path" class="mono" placeholder="operators.json" autocomplete="off">
+        </div>
+      </div>
+      <div class="field">
+        <label for="s-token">GitHub fine-grained token</label>
+        <input id="s-token" class="mono" type="password" placeholder="github_pat_…" autocomplete="off">
+        <span class="hint">Create one at GitHub → Settings → Developer settings → Fine-grained tokens. Repository access: only the data repo. Permission: Contents → Read and write.</span>
+      </div>
+      <div class="row-between">
+        <span class="hint" id="settings-msg"></span>
+        <div class="btns">
+          <button type="button" class="btn" id="s-forget">Forget token</button>
+          <button type="submit" class="btn primary">Save and connect</button>
+        </div>
+      </div>
+    </form>
+  </section>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>
