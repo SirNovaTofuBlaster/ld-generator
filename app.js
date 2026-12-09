@@ -413,6 +413,19 @@
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
   });
 
+  // ---------- theme ----------
+  function applyTheme(t) {
+    document.documentElement.setAttribute('data-theme', t);
+    var dark = t === 'dark';
+    $('icon-sun').hidden = !dark; $('icon-moon').hidden = dark;
+    $('theme-btn').setAttribute('aria-label', dark ? 'Switch to light theme' : 'Switch to dark theme');
+  }
+  applyTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
+  $('theme-btn').addEventListener('click', function () {
+    var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    applyTheme(next); lsSet('ldg.theme', next);
+  });
+
   // Exposed for tests only.
   window.LDG = { buildUrl: buildUrl, countPlaceholders: countPlaceholders, excelCell: excelCell, SAFE_ID: SAFE_ID };
 
