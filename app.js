@@ -314,7 +314,7 @@
     $('form-submit').textContent = 'Save changes';
     $('form-cancel').hidden = false;
     formMsg('Editing ' + o.name + '. Templates are saved exactly as typed.');
-    $('op-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    $('op-form').scrollIntoView({ behavior: 'smooth', block: 'start' }); $('f-name').focus({ preventScroll: true });
   }
   function removeOperator(o) {
     if (!state.connected) { banner('err', 'Connect the private database in Settings before making changes.'); return; }
