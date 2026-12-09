@@ -153,6 +153,12 @@
     document.querySelectorAll('.tab').forEach(function (t) { t.classList.toggle('is-on', t.dataset.view === name); });
   }
 
+  function sortedOperators() {
+    return state.operators.slice().sort(function (a, b) {
+      return a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
+    });
+  }
+
   function currentOperator() {
     return state.operators.find(function (o) { return o.id === state.operatorId; }) || state.operators[0] || null;
   }
@@ -172,8 +178,9 @@
       return;
     }
     sel.disabled = false;
-    state.operators.forEach(function (o) {
-      sel.appendChild(el('option', { value: o.id, text: o.name + ' · ' + o.code }));
+    sortedOperators().forEach(function (o) {
+      var envs = (o.prod ? 'prod' : '') + (o.prod && o.staging ? ' + ' : '') + (o.staging ? 'staging' : '');
+      sel.appendChild(el('option', { value: o.id, text: o.name + (o.code !== o.name ? ' · ' + o.code : '') + '  (' + envs + ')' }));
     });
     var op = currentOperator();
     sel.value = op ? op.id : '';
@@ -256,7 +263,7 @@
 
     var list = $('op-list'); list.innerHTML = '';
     if (!state.operators.length) list.appendChild(el('div', { class: 'empty', text: 'No operators yet. Add one below.' }));
-    state.operators.forEach(function (o) {
+    sortedOperators().forEach(function (o) {
       list.appendChild(el('div', { class: 'op' }, [
         el('div', { class: 'op-head' }, [
           el('div', { class: 'op-name' }, [el('strong', { text: o.name }), el('code', { text: o.code })]),
