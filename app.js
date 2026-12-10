@@ -13,6 +13,7 @@
     operators: [],
     games: [],
     gamesSha: null,
+    affiliate: '',
     justAdded: {},
     sha: null,
     connected: false,
@@ -41,6 +42,51 @@
     // Replace the single {GAME_ID}; a function avoids "$" patterns in the ID being interpreted.
     return template.replace(PLACEHOLDER, function () { return id; });
   }
+  // ---------- affiliate helpers ----------
+  // Only the value of ONE query parameter is ever swapped; the rest of the loader stays byte-for-byte the same.
+  var AFF_KEYS = ['affiliate', 'operatorid', 'nogsoperatorid', 'brandid', 'brand', 'affiliateid'];
+  var SAFE_AFF = /^[A-Za-z0-9_.~;%-]+$/;
+  function queryPairs(t) {
+    var q = (t || '').split('#')[0], i = q.indexOf('?');
+    if (i === -1) return [];
+    return q.slice(i + 1).split('&').filter(function (p) { return p.indexOf('=') > 0; })
+      .map(function (p) { var k = p.indexOf('='); return { key: p.slice(0, k), value: p.slice(k + 1) }; });
+  }
+  function opParamKeys(o) {
+    var seen = {}, out = [];
+    ['prod', 'staging'].forEach(function (e) {
+      queryPairs(o[e]).forEach(function (p) {
+        var k = p.key.toLowerCase();
+        if (seen[k] || p.value.indexOf(PLACEHOLDER) !== -1) return;
+        seen[k] = true; out.push(p.key);
+      });
+    });
+    return out;
+  }
+  function detectParam(o) {
+    if (!o) return '';
+    if (o.affiliateParam) return o.affiliateParam;
+    var keys = opParamKeys(o).map(function (k) { return k.toLowerCase(); });
+    for (var i = 0; i < AFF_KEYS.length; i++) {
+      var j = keys.indexOf(AFF_KEYS[i]);
+      if (j !== -1) return opParamKeys(o)[j];
+    }
+    return '';
+  }
+  function escRe(x) { return x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+  function paramRe(key) { return new RegExp('([?&])(' + escRe(key) + ')=([^&#]*)', 'i'); }
+  function getParam(t, key) { var m = key && t ? (t.match(paramRe(key))) : null; return m ? m[3] : null; }
+  function setParam(t, key, value) {
+    if (!t || !key || getParam(t, key) === null) return t;
+    return t.replace(paramRe(key), function (_, sep, k) { return sep + k + '=' + value; });
+  }
+  function affiliatesOf(o) { return (o && Array.isArray(o.affiliates)) ? o.affiliates : []; }
+  // The template for one loader with the chosen affiliate swapped in (or untouched when none is chosen).
+  function effectiveTemplate(o, env, aff) {
+    var t = o ? (o[env] || '') : '';
+    return aff ? setParam(t, detectParam(o), aff) : t;
+  }
+
   function b64encode(str) {
     var bytes = new TextEncoder().encode(str), bin = '';
     for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
@@ -271,11 +317,12 @@
     var rows = [];
     ids.forEach(function (id) {
       envList().forEach(function (env) {
-        var tpl = op ? (op[env] || '') : '';
+        var tpl = effectiveTemplate(op, env, state.affiliate);
         var ok = SAFE_ID.test(id) && countPlaceholders(tpl) === 1;
         var url = ok ? buildUrl(tpl, id) : '';
         rows.push({
           id: id, env: env, operator: op ? op.name : '', url: url,
+          affiliate: op ? (getParam(tpl, detectParam(op)) || '') : '',
           kind: !url ? 'bad' : (url.length > EXCEL_LIMIT ? 'long' : 'ok')
         });
       });
@@ -292,9 +339,10 @@
     else envList().forEach(function (env) {
       tl.appendChild(el('div', { class: 'tpl' }, [
         el('span', { text: env === 'prod' ? 'Production' : 'Staging' }),
-        el('div', { class: 'codebox', text: op[env] || '(no template saved)' })
+        el('div', { class: 'codebox', text: effectiveTemplate(op, env, state.affiliate) || '(no template saved)' })
       ]));
     });
+    renderAffiliatePicker(op);
 
     var rows = state.rows = computeRows();
     var tb = $('rows'); tb.innerHTML = '';
@@ -318,6 +366,24 @@
     $('summary').textContent = rows.length
       ? rows.length + ' rows · ' + good + ' with links · ' + (rows.length - good) + ' blank'
       : 'Paste a game ID to start.';
+  }
+
+  function renderAffiliatePicker(op) {
+    var param = detectParam(op), list = affiliatesOf(op), field = $('aff-field');
+    if (!op || (!param && !list.length)) { field.hidden = true; state.affiliate = ''; return; }
+    field.hidden = false;
+    $('aff-label').textContent = param ? 'Affiliate (' + param + '=)' : 'Affiliate';
+    var cur = ['prod', 'staging'].filter(function (e) { return op[e] && getParam(op[e], param) !== null; })
+      .map(function (e) { return (e === 'prod' ? 'prod ' : 'staging ') + getParam(op[e], param); });
+    var sel = $('aff'); sel.innerHTML = '';
+    sel.appendChild(el('option', { value: '', text: 'As in loader' + (cur.length ? ' (' + cur.join(', ') + ')' : '') }));
+    list.forEach(function (a) { sel.appendChild(el('option', { value: a.value, text: a.value + (a.label ? '  ·  ' + a.label : '') })); });
+    if (state.affiliate && !list.some(function (a) { return a.value === state.affiliate; })) state.affiliate = '';
+    sel.value = state.affiliate;
+    var missing = state.affiliate ? envList().filter(function (e) { return op[e] && getParam(op[e], param) === null; }) : [];
+    $('aff-hint').textContent = !list.length ? 'No extra affiliates saved yet. Add them on the Operators database tab.'
+      : missing.length ? 'The ' + missing.join(' and ') + ' loader has no ' + param + '= so it is left as it is.'
+      : '';
   }
 
   // Excel cell: HYPERLINK formula when it fits, otherwise the full URL as text. Blank stays blank.
@@ -350,10 +416,123 @@
         el('div', { class: 'grid2' }, [
           el('div', { class: 'tpl' }, [el('span', { class: 'env-prod', text: 'Production loader' }), el('div', { class: 'codebox', text: o.prod || '(none)' })]),
           el('div', { class: 'tpl' }, [el('span', { class: 'env-stg', text: 'Staging loader' }), el('div', { class: 'codebox', text: o.staging || '(none)' })])
-        ])
+        ]),
+        affiliateSection(o)
       ]));
     });
+    renderAffForm();
   }
+
+  function affiliateSection(o) {
+    var param = detectParam(o), list = affiliatesOf(o);
+    if (!param && !list.length) return null;
+    var chips = [];
+    var inLoader = {};
+    ['prod', 'staging'].forEach(function (e) { var v = getParam(o[e], param); if (v !== null) inLoader[v] = (inLoader[v] ? inLoader[v] + ' + ' : '') + e; });
+    Object.keys(inLoader).forEach(function (v) {
+      chips.push(el('div', { class: 'aff-chip is-default' }, [el('span', { class: 'v', text: v }), el('span', { class: 'd', text: 'in ' + inLoader[v] + ' loader' })]));
+    });
+    list.forEach(function (a) {
+      chips.push(el('div', { class: 'aff-chip' }, [
+        el('span', { class: 'v', text: a.value }),
+        a.label ? el('span', { class: 'l', text: a.label }) : null,
+        el('button', { type: 'button', text: 'Make default', title: 'Write ' + param + '=' + a.value + ' into the saved loaders', onclick: function () { makeDefaultAffiliate(o, a); } }),
+        el('button', { type: 'button', class: 'x', text: 'Remove', 'aria-label': 'Remove affiliate ' + a.value, onclick: function () { removeAffiliate(o, a); } })
+      ]));
+    });
+    return el('div', { class: 'affs' }, [
+      el('div', { class: 'affs-head' }, ['Affiliates · ', el('code', { text: param ? param + '=' : 'no parameter chosen' })]),
+      el('div', { class: 'aff-chips' }, chips)
+    ]);
+  }
+
+  function updateOperator(o, changes, message) {
+    var next = state.operators.map(function (x) { return x.id === o.id ? Object.assign({}, x, changes) : x; });
+    return save(next, message);
+  }
+  function removeAffiliate(o, a) {
+    if (!window.confirm('Remove affiliate ' + a.value + ' from ' + o.name + '?')) return;
+    updateOperator(o, { affiliates: affiliatesOf(o).filter(function (x) { return x.value !== a.value; }) }, 'Remove affiliate ' + a.value + ' from ' + o.name)
+      .then(function () { banner('ok', 'Removed affiliate ' + a.value + ' from ' + o.name + '.'); }, function (e) { banner('err', e.message); });
+  }
+  // Writes the affiliate into the saved loaders; the values it replaces are kept in the list.
+  function makeDefaultAffiliate(o, a) {
+    var param = detectParam(o);
+    var changes = {}, old = [];
+    ['prod', 'staging'].forEach(function (e) {
+      var v = getParam(o[e], param);
+      if (v === null) return;
+      if (v !== a.value && old.indexOf(v) === -1) old.push(v);
+      changes[e] = setParam(o[e], param, a.value);
+    });
+    if (!Object.keys(changes).length) return banner('err', o.name + "'s loaders have no " + param + '= to change.');
+    if (!window.confirm('Change ' + o.name + "'s saved loaders to " + param + '=' + a.value + '?' + (old.length ? '\n\nThe current value (' + old.join(', ') + ') will stay in the affiliate list.' : ''))) return;
+    var list = affiliatesOf(o).filter(function (x) { return x.value !== a.value; });
+    old.forEach(function (v) { if (!list.some(function (x) { return x.value === v; })) list.push({ value: v, label: '' }); });
+    changes.affiliates = list; changes.affiliateParam = param;
+    updateOperator(o, changes, 'Set ' + o.name + ' ' + param + '=' + a.value)
+      .then(function () { banner('ok', o.name + ' now uses ' + param + '=' + a.value + ' in its saved loaders.'); }, function (e) { banner('err', e.message); });
+  }
+
+  // ---------- add affiliate form ----------
+  function aMsg(text, kind) { var m = $('a-msg'); m.textContent = text; m.className = 'hint' + (kind ? ' ' + kind : ''); }
+  function affFormOperator() { return state.operators.find(function (o) { return o.id === $('a-op').value; }) || null; }
+  function renderAffForm() {
+    var sel = $('a-op'), keep = sel.value;
+    sel.innerHTML = '';
+    sortedOperators().forEach(function (o) { sel.appendChild(el('option', { value: o.id, text: o.name })); });
+    if (keep && state.operators.some(function (o) { return o.id === keep; })) sel.value = keep;
+    renderAffParam();
+  }
+  function renderAffParam() {
+    var o = affFormOperator(), ps = $('a-param');
+    ps.innerHTML = '';
+    var keys = o ? opParamKeys(o) : [], det = detectParam(o);
+    if (!keys.length) {
+      ps.appendChild(el('option', { value: '', text: 'No settings in this loader' }));
+      ps.disabled = true; $('a-submit').disabled = true;
+    } else {
+      ps.disabled = false; $('a-submit').disabled = false;
+      keys.forEach(function (k) { ps.appendChild(el('option', { value: k, text: k + '=' })); });
+      ps.value = keys.indexOf(det) !== -1 ? det : keys[0];
+    }
+    renderAffPreview();
+  }
+  function renderAffPreview() {
+    var o = affFormOperator(), key = $('a-param').value, v = $('a-value').value.trim(), box = $('a-preview');
+    if (!o || !key) { box.hidden = true; return; }
+    var lines = [];
+    ['prod', 'staging'].forEach(function (e) {
+      if (!o[e]) return;
+      var cur = getParam(o[e], key);
+      lines.push((e === 'prod' ? 'Production: ' : 'Staging:    ') + (cur === null ? 'no ' + key + '= (left as it is)' : key + '=' + cur + (v ? '  →  ' + key + '=' + v : '')));
+    });
+    box.textContent = lines.join('\n'); box.hidden = !lines.length;
+  }
+  $('a-op').addEventListener('change', function () { aMsg(''); renderAffParam(); });
+  $('a-param').addEventListener('change', renderAffPreview);
+  $('a-value').addEventListener('input', renderAffPreview);
+  $('aff-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var o = affFormOperator(), key = $('a-param').value, v = $('a-value').value.trim(), label = $('a-label').value.trim();
+    if (!o || !key) return aMsg('Pick an operator whose loader has a setting to change.', 'err');
+    if (!v) return aMsg('Enter the affiliate value.', 'err');
+    if (!SAFE_AFF.test(v)) return aMsg('Use letters, numbers and _ - . ~ ; only.', 'err');
+    var inLoader = ['prod', 'staging'].some(function (en) { return getParam(o[en], key) === v; });
+    if (inLoader && key === detectParam(o)) return aMsg(v + ' is already the value in ' + o.name + "'s loader.", 'err');
+    var list = affiliatesOf(o).slice();
+    if (key === detectParam(o) && list.some(function (a) { return a.value === v; })) return aMsg(o.name + ' already has affiliate ' + v + '.', 'err');
+    if (o.affiliateParam && o.affiliateParam !== key && list.length && !window.confirm(o.name + "'s saved affiliates go into " + o.affiliateParam + '=. Switch them all to ' + key + '=?')) return;
+    list.push({ value: v, label: label });
+    var btn = $('a-submit'); btn.disabled = true;
+    updateOperator(o, { affiliateParam: key, affiliates: list }, 'Add affiliate ' + v + ' to ' + o.name).then(function () {
+      $('a-value').value = ''; $('a-label').value = '';
+      aMsg('Added ' + v + ' to ' + o.name + '. Pick it in the Affiliate menu on the Generate tab.', 'ok');
+      renderAffPreview();
+    }, function (err) { aMsg(err.message, 'err'); }).then(function () { btn.disabled = false; });
+  });
+
+  // Excel cell: HYPERLINK formula when it fits
 
   // ---------- operator form ----------
   function formMsg(text, kind) { var m = $('form-msg'); m.textContent = text; m.className = 'hint' + (kind ? ' ' + kind : ''); }
@@ -396,7 +575,9 @@
     var clash = state.operators.find(function (o) { return o.code.toLowerCase() === code.toLowerCase() && o.id !== id; });
     if (clash) return formMsg('Another operator already uses the code ' + code + '.', 'err');
 
-    var entry = { id: id || (code.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-' + Date.now().toString(36)), name: name, code: code, prod: prod, staging: staging };
+    var before = id ? state.operators.find(function (o) { return o.id === id; }) : null;
+    // Keep anything else saved on the operator (its affiliates) when editing.
+    var entry = Object.assign({}, before || {}, { id: id || (code.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-' + Date.now().toString(36)), name: name, code: code, prod: prod, staging: staging });
     var next = id
       ? state.operators.map(function (o) { return o.id === id ? entry : o; })
       : state.operators.concat([entry]);
@@ -451,7 +632,8 @@
   document.querySelectorAll('.pill').forEach(function (p) {
     p.addEventListener('click', function () { state.env = p.dataset.env; lsSet(LS.env, state.env); renderGenerate(); });
   });
-  $('op').addEventListener('change', function (e) { state.operatorId = e.target.value; lsSet(LS.op, state.operatorId); renderGenerate(); });
+  $('op').addEventListener('change', function (e) { state.operatorId = e.target.value; state.affiliate = ''; lsSet(LS.op, state.operatorId); renderGenerate(); });
+  $('aff').addEventListener('change', function (e) { state.affiliate = e.target.value; renderGenerate(); });
   $('ids').addEventListener('input', renderGenerate);
 
   // One line per row, in the same order as the pasted IDs; blank rows stay blank so they line up.
@@ -470,9 +652,9 @@
   $('dl-csv').addEventListener('click', function (e) {
     if (!state.rows.length) return flash(e.currentTarget, 'Nothing to export');
     var op = currentOperator();
-    var lines = [['Game ID', 'Operator', 'Operator code', 'Loader', 'Link'].join(',')];
+    var lines = [['Game ID', 'Operator', 'Operator code', 'Affiliate', 'Loader', 'Link'].join(',')];
     state.rows.forEach(function (r) {
-      lines.push([r.id, r.operator, op ? op.code : '', envLabel(r.env), excelCell(r)].map(csvField).join(','));
+      lines.push([r.id, r.operator, op ? op.code : '', r.affiliate || '', envLabel(r.env), excelCell(r)].map(csvField).join(','));
     });
     var blob = new Blob(['﻿' + lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
     var a = el('a', { href: URL.createObjectURL(blob), download: 'ld-links-' + (op ? op.code : 'export') + '.csv' });

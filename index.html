@@ -62,6 +62,11 @@
           <label for="op">Operator</label>
           <select id="op"></select>
         </div>
+        <div class="field" id="aff-field" hidden>
+          <label for="aff" id="aff-label">Affiliate</label>
+          <select id="aff"></select>
+          <span class="hint" id="aff-hint"></span>
+        </div>
         <div class="field">
           <span class="lbl">Loader</span>
           <div class="pills" role="group" aria-label="Loader environment">
@@ -151,6 +156,33 @@
           <button type="button" class="btn" id="form-cancel" hidden>Cancel</button>
           <button type="submit" class="btn primary" id="form-submit">Add operator</button>
         </div>
+      </div>
+    </form>
+
+    <form class="card" id="aff-form" novalidate>
+      <h2>Add affiliate</h2>
+      <div class="grid2">
+        <div class="field">
+          <label for="a-op">Operator</label>
+          <select id="a-op"></select>
+        </div>
+        <div class="field">
+          <label for="a-param">Goes into</label>
+          <select id="a-param" class="mono"></select>
+        </div>
+        <div class="field">
+          <label for="a-value">Affiliate value</label>
+          <input id="a-value" class="mono" placeholder="e.g. 1925 or dabbleuk" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="field">
+          <label for="a-label">Name (optional)</label>
+          <input id="a-label" placeholder="e.g. Hollywoodbets" autocomplete="off">
+        </div>
+      </div>
+      <div class="codebox" id="a-preview" hidden></div>
+      <div class="row-between">
+        <span class="hint" id="a-msg" role="status"></span>
+        <button type="submit" class="btn primary" id="a-submit">Add affiliate</button>
       </div>
     </form>
 
