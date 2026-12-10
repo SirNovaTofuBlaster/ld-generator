@@ -313,7 +313,9 @@
 
   function computeRows() {
     var op = currentOperator();
-    var ids = $('ids').value.split(/[\r\n,]+/).map(function (x) { return x.trim(); }).filter(Boolean);
+    // Every game ID starts BP_: a missing or lowercase prefix is fixed; the rest of the ID is kept exactly as typed.
+    var ids = $('ids').value.split(/[\r\n,]+/).map(function (x) { return x.trim(); }).filter(Boolean)
+      .map(function (x) { return 'BP_' + x.replace(/^bp_/i, ''); });
     var rows = [];
     ids.forEach(function (id) {
       envList().forEach(function (env) {
