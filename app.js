@@ -82,9 +82,15 @@
   }
   function affiliatesOf(o) { return (o && Array.isArray(o.affiliates)) ? o.affiliates : []; }
   // The template for one loader with the chosen affiliate swapped in (or untouched when none is chosen).
+  // Which loaders an operator's affiliates change: both unless the operator says otherwise.
+  function affEnvs(o) {
+    var e = o && Array.isArray(o.affiliateEnvs) ? o.affiliateEnvs.filter(function (x) { return x === 'prod' || x === 'staging'; }) : [];
+    return e.length ? e : ['prod', 'staging'];
+  }
+  function affEnvsLabel(envs) { return envs.length === 2 ? 'staging and live' : envs[0] === 'staging' ? 'staging only' : 'live only'; }
   function effectiveTemplate(o, env, aff) {
     var t = o ? (o[env] || '') : '';
-    return aff ? setParam(t, detectParam(o), aff) : t;
+    return aff && affEnvs(o).indexOf(env) !== -1 ? setParam(t, detectParam(o), aff) : t;
   }
 
   function b64encode(str) {
@@ -377,16 +383,19 @@
     var param = detectParam(op), list = affiliatesOf(op), field = $('aff-field');
     if (!op || (!param && !list.length)) { field.hidden = true; state.affiliate = ''; return; }
     field.hidden = false;
-    $('aff-label').textContent = param ? 'Affiliate (' + param + '=)' : 'Affiliate';
-    var cur = ['prod', 'staging'].filter(function (e) { return op[e] && getParam(op[e], param) !== null; })
+    var envs = affEnvs(op);
+    $('aff-label').textContent = param ? 'Affiliate (' + param + '=' + (envs.length < 2 ? ', ' + affEnvsLabel(envs) : '') + ')' : 'Affiliate';
+    var cur = envs.filter(function (e) { return op[e] && getParam(op[e], param) !== null; })
       .map(function (e) { return (e === 'prod' ? 'prod ' : 'staging ') + getParam(op[e], param); });
     var sel = $('aff'); sel.innerHTML = '';
     sel.appendChild(el('option', { value: '', text: cur.length ? cur.join(', ') : 'Default' }));
     list.forEach(function (a) { sel.appendChild(el('option', { value: a.value, text: a.value + (a.label ? '  ·  ' + a.label : '') })); });
     if (state.affiliate && !list.some(function (a) { return a.value === state.affiliate; })) state.affiliate = '';
     sel.value = state.affiliate;
-    var missing = state.affiliate ? envList().filter(function (e) { return op[e] && getParam(op[e], param) === null; }) : [];
+    var missing = state.affiliate ? envList().filter(function (e) { return envs.indexOf(e) !== -1 && op[e] && getParam(op[e], param) === null; }) : [];
+    var untouched = state.affiliate ? envList().filter(function (e) { return envs.indexOf(e) === -1 && op[e]; }) : [];
     $('aff-hint').textContent = missing.length ? 'The ' + missing.join(' and ') + ' loader has no ' + param + '= so it is left as it is.'
+      : untouched.length ? (untouched[0] === 'prod' ? 'Live' : 'Staging') + ' links stay as saved.'
       : '';
   }
 
@@ -432,7 +441,8 @@
     if (!param && !list.length) return null;
     var chips = [];
     var inLoader = {};
-    ['prod', 'staging'].forEach(function (e) { var v = getParam(o[e], param); if (v !== null) inLoader[v] = (inLoader[v] ? inLoader[v] + ' + ' : '') + e; });
+    var envs = affEnvs(o);
+    envs.forEach(function (e) { var v = getParam(o[e], param); if (v !== null) inLoader[v] = (inLoader[v] ? inLoader[v] + ' + ' : '') + e; });
     Object.keys(inLoader).forEach(function (v) {
       chips.push(el('div', { class: 'aff-chip is-default' }, [el('span', { class: 'v', text: v }), el('span', { class: 'd', text: 'in ' + inLoader[v] + ' loader' })]));
     });
@@ -445,7 +455,7 @@
       ]));
     });
     return el('div', { class: 'affs' }, [
-      el('div', { class: 'affs-head' }, ['Affiliates · ', el('code', { text: param ? param + '=' : 'no parameter chosen' })]),
+      el('div', { class: 'affs-head' }, ['Affiliates · ', el('code', { text: param ? param + '=' : 'no parameter chosen' }), ' · ' + affEnvsLabel(envs)]),
       el('div', { class: 'aff-chips' }, chips)
     ]);
   }
@@ -463,7 +473,7 @@
   function makeDefaultAffiliate(o, a) {
     var param = detectParam(o);
     var changes = {}, old = [];
-    ['prod', 'staging'].forEach(function (e) {
+    affEnvs(o).forEach(function (e) {
       var v = getParam(o[e], param);
       if (v === null) return;
       if (v !== a.value && old.indexOf(v) === -1) old.push(v);
@@ -490,6 +500,7 @@
   }
   function renderAffParam() {
     var o = affFormOperator(), ps = $('a-param');
+    var envs = affEnvs(o); $('a-envs').value = envs.length === 2 ? 'both' : envs[0];
     ps.innerHTML = '';
     // Only affiliate-type settings that already exist in the loader; nothing is ever added to a loader without one.
     var keys = o ? opParamKeys(o).filter(function (k) { return AFF_KEYS.indexOf(k.toLowerCase()) !== -1; }) : [], det = detectParam(o);
@@ -504,35 +515,52 @@
     renderAffPreview();
   }
   function renderAffPreview() {
-    var o = affFormOperator(), key = $('a-param').value, v = $('a-value').value.trim(), box = $('a-preview');
+    var o = affFormOperator(), key = $('a-param').value, box = $('a-preview');
+    var v = affValues()[0] || '', envs = formEnvs();
     if (!o || !key) { box.hidden = true; return; }
     var lines = [];
     ['prod', 'staging'].forEach(function (e) {
       if (!o[e]) return;
-      var cur = getParam(o[e], key);
-      lines.push((e === 'prod' ? 'Production: ' : 'Staging:    ') + (cur === null ? 'no ' + key + '= (left as it is)' : key + '=' + cur + (v ? '  →  ' + key + '=' + v : '')));
+      var cur = getParam(o[e], key), lbl = e === 'prod' ? 'Production: ' : 'Staging:    ';
+      if (envs.indexOf(e) === -1) { lines.push(lbl + (cur === null ? '' : key + '=' + cur + '  ') + '(not changed)'); return; }
+      lines.push(lbl + (cur === null ? 'no ' + key + '= (left as it is)' : key + '=' + cur + (v ? '  →  ' + key + '=' + v : '')));
     });
     box.textContent = lines.join('\n'); box.hidden = !lines.length;
   }
   $('a-op').addEventListener('change', function () { aMsg(''); renderAffParam(); });
   $('a-param').addEventListener('change', renderAffPreview);
   $('a-value').addEventListener('input', renderAffPreview);
+  $('a-envs').addEventListener('change', renderAffPreview);
+  function affValues() { return $('a-value').value.split(/[\s,]+/).map(function (x) { return x.trim(); }).filter(Boolean); }
+  function formEnvs() { var v = $('a-envs').value; return v === 'both' ? ['prod', 'staging'] : [v]; }
+  // Adds every new value; values already saved or already in the loader are skipped without stopping.
   $('aff-form').addEventListener('submit', function (e) {
     e.preventDefault();
-    var o = affFormOperator(), key = $('a-param').value, v = $('a-value').value.trim(), label = $('a-label').value.trim();
+    var o = affFormOperator(), key = $('a-param').value, label = $('a-label').value.trim(), envs = formEnvs();
     if (!o || !key) return aMsg('Pick an operator whose loader has a setting to change.', 'err');
-    if (!v) return aMsg('Enter the affiliate value.', 'err');
-    if (!SAFE_AFF.test(v)) return aMsg('Use letters, numbers and _ - . ~ ; only.', 'err');
-    var inLoader = ['prod', 'staging'].some(function (en) { return getParam(o[en], key) === v; });
-    if (inLoader && key === detectParam(o)) return aMsg(v + ' is already the value in ' + o.name + "'s loader.", 'err');
-    var list = affiliatesOf(o).slice();
-    if (key === detectParam(o) && list.some(function (a) { return a.value === v; })) return aMsg(o.name + ' already has affiliate ' + v + '.', 'err');
-    if (o.affiliateParam && o.affiliateParam !== key && list.length && !window.confirm(o.name + "'s saved affiliates go into " + o.affiliateParam + '=. Switch them all to ' + key + '=?')) return;
-    list.push({ value: v, label: label });
+    var values = affValues();
+    if (!values.length) return aMsg('Enter at least one affiliate value.', 'err');
+    var sameKey = !o.affiliateParam || o.affiliateParam === key;
+    var list = sameKey ? affiliatesOf(o).slice() : [];
+    if (!sameKey && affiliatesOf(o).length && !window.confirm(o.name + "'s saved affiliates go into " + o.affiliateParam + '=. Replace them with these ' + key + '= values?')) return;
+    var have = {}; list.forEach(function (a) { have[a.value] = true; });
+    envs.forEach(function (en) { var cur = getParam(o[en], key); if (cur !== null) have[cur] = true; });
+    var added = [], skipped = 0, invalid = [];
+    values.forEach(function (v) {
+      if (!SAFE_AFF.test(v)) { invalid.push(v); return; }
+      if (have[v]) { skipped++; return; }
+      have[v] = true; added.push(v); list.push({ value: v, label: values.length === 1 ? label : '' });
+    });
+    var envChanged = affEnvsLabel(envs) !== affEnvsLabel(affEnvs(o));
+    var note = (skipped ? skipped + (skipped === 1 ? ' was' : ' were') + ' already there. ' : '') +
+      (invalid.length ? 'Skipped ' + invalid.join(', ') + ' (symbols not allowed). ' : '');
+    if (!added.length && !envChanged) { $('a-value').value = ''; return aMsg(('Nothing new to add. ' + note).trim(), ''); }
     var btn = $('a-submit'); btn.disabled = true;
-    updateOperator(o, { affiliateParam: key, affiliates: list }, 'Add affiliate ' + v + ' to ' + o.name).then(function () {
+    var changes = { affiliateParam: key, affiliates: list, affiliateEnvs: envs };
+    var msg = added.length ? (added.length === 1 ? 'Add affiliate ' + added[0] : 'Add ' + added.length + ' affiliates') + ' to ' + o.name : 'Set ' + o.name + ' affiliates to ' + affEnvsLabel(envs);
+    updateOperator(o, changes, msg).then(function () {
       $('a-value').value = ''; $('a-label').value = '';
-      aMsg('Added ' + v + ' to ' + o.name + '. Pick it in the Affiliate menu on the Generate tab.', 'ok');
+      aMsg(((added.length ? 'Added ' + added.length + (added.length === 1 ? ' affiliate' : ' affiliates') + ' to ' + o.name + ' (' + affEnvsLabel(envs) + '). ' : o.name + "'s affiliates now apply to " + affEnvsLabel(envs) + '. ') + note).trim(), 'ok');
       renderAffPreview();
     }, function (err) { aMsg(err.message, 'err'); }).then(function () { btn.disabled = false; });
   });

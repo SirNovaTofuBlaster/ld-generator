@@ -170,12 +170,20 @@
           <select id="a-param" class="mono"></select>
         </div>
         <div class="field">
-          <label for="a-value">Affiliate value</label>
-          <input id="a-value" class="mono" placeholder="e.g. 1925 or dabbleuk" autocomplete="off" spellcheck="false">
+          <label for="a-envs">Applies to</label>
+          <select id="a-envs">
+            <option value="both">Staging and live</option>
+            <option value="staging">Staging only</option>
+            <option value="prod">Live only</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="a-value">Affiliate values</label>
+          <textarea id="a-value" class="mono" rows="3" placeholder="One or more, e.g. 1925 or dabbleuk" autocomplete="off" spellcheck="false"></textarea>
         </div>
         <div class="field">
           <label for="a-label">Name (optional)</label>
-          <input id="a-label" placeholder="e.g. Hollywoodbets" autocomplete="off">
+          <input id="a-label" placeholder="Only used when adding one value" autocomplete="off">
         </div>
       </div>
       <div class="codebox" id="a-preview" hidden></div>
