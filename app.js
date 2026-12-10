@@ -6,10 +6,11 @@
   var PLACEHOLDER = '{GAME_ID}';
   var EXCEL_LIMIT = 255;
   var SAFE_ID = /^[A-Za-z0-9_.~-]+$/;
-  var LS = { repo: 'ldg.repo', path: 'ldg.path', token: 'ldg.token', cache: 'ldg.cache', env: 'ldg.env', op: 'ldg.op' };
+  var LS = { repo: 'ldg.repo', path: 'ldg.path', token: 'ldg.token', cache: 'ldg.cache', games: 'ldg.games', env: 'ldg.env', op: 'ldg.op' };
 
   var state = {
     operators: [],
+    games: [],
     sha: null,
     connected: false,
     env: lsGet(LS.env) || 'both',
@@ -130,6 +131,7 @@
         lsSet(LS.cache, JSON.stringify(state.operators));
         banner(null);
         renderAll();
+        loadGames(s);
       })
       .catch(function (err) {
         useCache();
@@ -141,6 +143,25 @@
 
   function useCache() {
     try { state.operators = JSON.parse(lsGet(LS.cache) || '[]') || []; } catch (e) { state.operators = []; }
+    try { state.games = JSON.parse(lsGet(LS.games) || '[]') || []; } catch (e) { state.games = []; }
+    renderGameCount();
+  }
+
+  // games.json sits next to operators.json in the data repo: {"games": ["BP_...", ...]}
+  function loadGames(s) {
+    var gs = { repo: s.repo, token: s.token, path: s.path.replace(/[^/]*$/, 'games.json') };
+    return fetch(apiUrl(gs) + '?t=' + Date.now(), { headers: headers(gs), cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (j) {
+        var data = JSON.parse(b64decode(j.content));
+        state.games = Array.isArray(data.games) ? data.games : [];
+        lsSet(LS.games, JSON.stringify(state.games));
+        renderGameCount();
+      })
+      .catch(function () {
+        try { state.games = JSON.parse(lsGet(LS.games) || '[]') || []; } catch (e) { state.games = []; }
+        renderGameCount('Could not load games.json from the data repo.');
+      });
   }
 
   function save(next, message) {
@@ -412,6 +433,101 @@
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
   });
+
+  // ---------- game search ----------
+  // Matching ignores the BP_ prefix, case, and anything that isn't a letter or digit.
+  function normGame(x) { return String(x).toLowerCase().replace(/^bp_/, '').replace(/[^a-z0-9]/g, ''); }
+  var search = { results: [], active: -1 };
+
+  function renderGameCount(err) {
+    var n = state.games.length;
+    $('game-count').textContent = err ? err : n
+      ? n.toLocaleString('en-GB') + ' games. Pick one to add it to the list below.'
+      : 'Game list not loaded yet. Connect the database in Settings.';
+    $('game-count').className = 'hint' + (err ? ' err' : '');
+  }
+  function currentIds() {
+    return $('ids').value.split(/[\r\n,]+/).map(function (x) { return x.trim(); }).filter(Boolean);
+  }
+  function findGames(q) {
+    var nq = normGame(q);
+    if (!nq) return [];
+    var hits = [];
+    state.games.forEach(function (g) {
+      var ng = normGame(g), i = ng.indexOf(nq);
+      if (i === -1) return;
+      hits.push({ id: g, rank: ng === nq ? 0 : i === 0 ? 1 : 2, len: g.length });
+    });
+    hits.sort(function (a, b) { return a.rank - b.rank || a.len - b.len || a.id.localeCompare(b.id); });
+    return hits.slice(0, 30).map(function (h) { return h.id; });
+  }
+  // Bold the typed letters inside the game name (after BP_), without breaking on punctuation.
+  function gameLabel(id, q) {
+    var pre = /^BP_/i.test(id) ? id.slice(0, 3) : '', rest = id.slice(pre.length);
+    var nq = normGame(q), frag = document.createDocumentFragment();
+    if (pre) frag.appendChild(el('span', { class: 'pre', text: pre }));
+    var map = [], flat = '';
+    for (var i = 0; i < rest.length; i++) { var c = rest[i].toLowerCase(); if (/[a-z0-9]/.test(c)) { map.push(i); flat += c; } }
+    var at = nq ? flat.indexOf(nq) : -1;
+    if (at === -1) { frag.appendChild(document.createTextNode(rest)); return frag; }
+    var s = map[at], e = map[at + nq.length - 1] + 1;
+    frag.appendChild(document.createTextNode(rest.slice(0, s)));
+    frag.appendChild(el('mark', { text: rest.slice(s, e) }));
+    frag.appendChild(document.createTextNode(rest.slice(e)));
+    return frag;
+  }
+  function closeResults() {
+    $('game-results').hidden = true; $('game-search').setAttribute('aria-expanded', 'false');
+    $('game-search').removeAttribute('aria-activedescendant'); search.active = -1;
+  }
+  function renderResults() {
+    var q = $('game-search').value, list = $('game-results');
+    list.innerHTML = '';
+    if (!normGame(q)) return closeResults();
+    search.results = findGames(q);
+    var inList = {}; currentIds().forEach(function (x) { inList[x] = true; });
+    if (!search.results.length) {
+      list.appendChild(el('li', { class: 'none', text: state.games.length ? 'No game matches "' + q.trim() + '". Press Enter to add it as typed.' : 'Game list not loaded. Press Enter to add it as typed.' }));
+    }
+    search.results.forEach(function (id, i) {
+      var li = el('li', { role: 'option', id: 'gr-' + i, 'aria-selected': i === search.active ? 'true' : 'false', class: i === search.active ? 'active' : '' });
+      var name = el('span'); name.appendChild(gameLabel(id, q)); li.appendChild(name);
+      if (inList[id]) li.appendChild(el('span', { class: 'tag', text: 'in list' }));
+      li.addEventListener('mousedown', function (ev) { ev.preventDefault(); pickGame(id); });
+      list.appendChild(li);
+    });
+    list.hidden = false; $('game-search').setAttribute('aria-expanded', 'true');
+    if (search.active >= 0) {
+      $('game-search').setAttribute('aria-activedescendant', 'gr-' + search.active);
+      var a = $('gr-' + search.active); if (a) a.scrollIntoView({ block: 'nearest' });
+    }
+  }
+  function pickGame(id) {
+    var ids = currentIds();
+    if (ids.indexOf(id) === -1) {
+      var v = $('ids').value.replace(/\s+$/, '');
+      $('ids').value = (v ? v + '\n' : '') + id;
+      renderGenerate();
+    }
+    $('game-search').value = ''; closeResults(); $('game-search').focus();
+  }
+  $('game-search').addEventListener('input', function () { search.active = -1; renderResults(); });
+  $('game-search').addEventListener('focus', function () { if ($('game-search').value) renderResults(); });
+  $('game-search').addEventListener('blur', function () { setTimeout(closeResults, 100); });
+  $('game-search').addEventListener('keydown', function (e) {
+    var n = search.results.length;
+    if (e.key === 'ArrowDown' && n) { e.preventDefault(); search.active = (search.active + 1) % n; renderResults(); }
+    else if (e.key === 'ArrowUp' && n) { e.preventDefault(); search.active = (search.active - 1 + n) % n; renderResults(); }
+    else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (n) return pickGame(search.results[search.active >= 0 ? search.active : 0]);
+      var typed = $('game-search').value.trim();
+      if (!typed) return;
+      // Not in the list: add as typed, with BP_ in front if it was left off.
+      pickGame(/^BP_/i.test(typed) ? typed : 'BP_' + typed);
+    } else if (e.key === 'Escape') { closeResults(); }
+  });
+  $('ids-clear').addEventListener('click', function () { $('ids').value = ''; renderGenerate(); $('ids').focus(); });
 
   // ---------- theme ----------
   function applyTheme(t) {

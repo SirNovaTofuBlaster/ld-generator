@@ -55,7 +55,18 @@
           </div>
         </div>
         <div class="field">
-          <label for="ids">Game IDs</label>
+          <label for="game-search">Find a game</label>
+          <div class="combo">
+            <input id="game-search" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="game-results" placeholder="Type a name, e.g. thaiflower" autocomplete="off" spellcheck="false">
+            <ul id="game-results" role="listbox" aria-label="Matching games" hidden></ul>
+          </div>
+          <span class="hint" id="game-count">Game list not loaded yet.</span>
+        </div>
+        <div class="field">
+          <div class="label-row">
+            <label for="ids">Game IDs</label>
+            <button type="button" class="link-btn" id="ids-clear">Clear</button>
+          </div>
           <textarea id="ids" rows="8" spellcheck="false" placeholder="One per line, or comma separated&#10;BP_ThaiFlower&#10;BP_Ted"></textarea>
           <span class="hint">Pasted exactly as typed, capitalisation kept. Letters, numbers, _ - . ~ only.</span>
         </div>
