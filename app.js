@@ -379,13 +379,12 @@
     var cur = ['prod', 'staging'].filter(function (e) { return op[e] && getParam(op[e], param) !== null; })
       .map(function (e) { return (e === 'prod' ? 'prod ' : 'staging ') + getParam(op[e], param); });
     var sel = $('aff'); sel.innerHTML = '';
-    sel.appendChild(el('option', { value: '', text: 'As in loader' + (cur.length ? ' (' + cur.join(', ') + ')' : '') }));
+    sel.appendChild(el('option', { value: '', text: cur.length ? cur.join(', ') : 'Default' }));
     list.forEach(function (a) { sel.appendChild(el('option', { value: a.value, text: a.value + (a.label ? '  ·  ' + a.label : '') })); });
     if (state.affiliate && !list.some(function (a) { return a.value === state.affiliate; })) state.affiliate = '';
     sel.value = state.affiliate;
     var missing = state.affiliate ? envList().filter(function (e) { return op[e] && getParam(op[e], param) === null; }) : [];
-    $('aff-hint').textContent = !list.length ? 'No extra affiliates saved yet. Add them on the Operators database tab.'
-      : missing.length ? 'The ' + missing.join(' and ') + ' loader has no ' + param + '= so it is left as it is.'
+    $('aff-hint').textContent = missing.length ? 'The ' + missing.join(' and ') + ' loader has no ' + param + '= so it is left as it is.'
       : '';
   }
 
@@ -674,7 +673,7 @@
   function renderGameCount(err) {
     var n = state.games.length;
     $('game-count').textContent = err ? err : n
-      ? n.toLocaleString('en-GB') + ' games. Pick one to add it to the list below.'
+      ? n.toLocaleString('en-GB') + ' games'
       : 'Game list not loaded yet. Connect the database in Settings.';
     $('game-count').className = 'hint' + (err ? ' err' : '');
   }
