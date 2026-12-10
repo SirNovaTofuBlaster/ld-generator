@@ -174,3 +174,11 @@ td.copy-cell .btn{min-width:72px}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 
 .hint:empty{display:none}
+
+/* collapsible affiliates */
+details.affs > summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:6px;min-height:32px;user-select:none}
+details.affs > summary::-webkit-details-marker{display:none}
+details.affs > summary::before{content:"";width:0;height:0;border-left:5px solid var(--muted);border-top:4px solid transparent;border-bottom:4px solid transparent;transition:transform .15s}
+details.affs[open] > summary::before{transform:rotate(90deg)}
+details.affs > summary:hover{color:var(--text)}
+details.affs .aff-chips{max-height:320px;overflow-y:auto;padding-top:4px}

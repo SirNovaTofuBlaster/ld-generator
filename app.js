@@ -444,6 +444,7 @@
     renderAffForm();
   }
 
+  var openAffs = {};
   function affiliateSection(o) {
     var param = detectParam(o), list = affiliatesOf(o);
     if (!param && !list.length) return null;
@@ -462,10 +463,15 @@
         el('button', { type: 'button', class: 'x', text: 'Remove', 'aria-label': 'Remove affiliate ' + a.value, onclick: function () { removeAffiliate(o, a); } })
       ]));
     });
-    return el('div', { class: 'affs' }, [
-      el('div', { class: 'affs-head' }, ['Affiliates · ', el('code', { text: param ? paramsLabel(o) : 'no parameter chosen' }), ' · ' + affEnvsLabel(envs)]),
+    // Collapsed by default; stays open across re-renders once the user opens it.
+    var d = el('details', { class: 'affs' }, [
+      el('summary', { class: 'affs-head' }, ['Affiliates (' + (list.length + Object.keys(inLoader).length) + ') · ',
+        el('code', { text: param ? paramsLabel(o) : 'no parameter chosen' }), ' · ' + affEnvsLabel(envs)]),
       el('div', { class: 'aff-chips' }, chips)
     ]);
+    if (openAffs[o.id]) d.open = true;
+    d.addEventListener('toggle', function () { if (d.open) openAffs[o.id] = true; else delete openAffs[o.id]; });
+    return d;
   }
 
   function updateOperator(o, changes, message) {
