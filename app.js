@@ -4,6 +4,7 @@
   'use strict';
 
   var PLACEHOLDER = '{GAME_ID}';
+  var DEFAULT_REPO = 'SirNovaTofuBlaster/ld-generator-data';
   var EXCEL_LIMIT = 255;
   var SAFE_ID = /^[A-Za-z0-9_.~-]+$/;
   var LS = { repo: 'ldg.repo', path: 'ldg.path', token: 'ldg.token', cache: 'ldg.cache', games: 'ldg.games', env: 'ldg.env', op: 'ldg.op' };
@@ -93,7 +94,7 @@
   // ---------- GitHub storage ----------
   function settings() {
     return {
-      repo: (lsGet(LS.repo) || '').trim(),
+      repo: (lsGet(LS.repo) || DEFAULT_REPO).trim(),
       path: (lsGet(LS.path) || 'operators.json').trim(),
       token: (lsGet(LS.token) || '').trim()
     };
@@ -108,18 +109,12 @@
 
   function load() {
     var s = settings();
-    if (!s.repo || !s.token) {
-      useCache();
-      state.connected = false;
-      banner('warn', 'Not connected to the private database. Open Settings to add your data repo and token.' + (state.operators.length ? ' Showing the copy saved on this device.' : ''));
-      renderAll();
-      return Promise.resolve();
-    }
+    if (!s.repo || !s.token) { lock(''); return Promise.resolve(); }
     $('db-status').textContent = 'Loading…';
     return fetch(apiUrl(s) + '?t=' + Date.now(), { headers: headers(s), cache: 'no-store' })
       .then(function (r) {
-        if (r.status === 404) throw new Error('Could not find ' + s.path + ' in ' + s.repo + '. Check the repo name, file path and that the token can access that repo.');
-        if (r.status === 401) throw new Error('GitHub rejected the token. It may have expired; make a new one in Settings.');
+        if (r.status === 404) throw new Error('That token can\'t open the database. Check it has access to ' + s.repo + '.');
+        if (r.status === 401) throw new Error('That token was rejected. It may be wrong or expired.');
         if (!r.ok) throw new Error('GitHub returned ' + r.status + ' while loading.');
         return r.json();
       })
@@ -128,23 +123,31 @@
         state.operators = Array.isArray(data.operators) ? data.operators : [];
         state.sha = j.sha;
         state.connected = true;
-        lsSet(LS.cache, JSON.stringify(state.operators));
-        banner(null);
+        unlock();
         renderAll();
         loadGames(s);
       })
       .catch(function (err) {
-        useCache();
-        state.connected = false;
-        banner('err', err.message + (state.operators.length ? ' Showing the copy saved on this device.' : ''));
-        renderAll();
+        // A rejected or wrong token is not kept, so the next visit asks again.
+        if (/token|find/i.test(err.message)) lsSet(LS.token, null);
+        lock(err.message);
       });
   }
 
-  function useCache() {
-    try { state.operators = JSON.parse(lsGet(LS.cache) || '[]') || []; } catch (e) { state.operators = []; }
-    try { state.games = JSON.parse(lsGet(LS.games) || '[]') || []; } catch (e) { state.games = []; }
-    renderGameCount();
+  // Locked: wipe everything from the page and show only the token box.
+  function lock(msg) {
+    state.connected = false; state.operators = []; state.games = []; state.sha = null; state.rows = [];
+    lsSet(LS.cache, null); lsSet(LS.games, null); // remove copies older versions kept on this device
+    document.body.classList.add('is-locked');
+    ['rows', 'op-list', 'tpl-list', 'game-results', 'op'].forEach(function (i) { $(i).innerHTML = ''; });
+    $('ids').value = ''; $('game-search').value = '';
+    var m = $('lock-msg'); m.textContent = msg || ''; m.className = 'hint' + (msg ? ' err' : '');
+    $('lock-submit').disabled = false;
+    $('lock-token').value = ''; $('lock-token').focus();
+  }
+  function unlock() {
+    document.body.classList.remove('is-locked');
+    banner(null);
   }
 
   // games.json sits next to operators.json in the data repo: {"games": ["BP_...", ...]}
@@ -155,11 +158,10 @@
       .then(function (j) {
         var data = JSON.parse(b64decode(j.content));
         state.games = Array.isArray(data.games) ? data.games : [];
-        lsSet(LS.games, JSON.stringify(state.games));
         renderGameCount();
       })
       .catch(function () {
-        try { state.games = JSON.parse(lsGet(LS.games) || '[]') || []; } catch (e) { state.games = []; }
+        state.games = [];
         renderGameCount('Could not load games.json from the data repo.');
       });
   }
@@ -182,7 +184,6 @@
     }).then(function (j) {
       state.sha = j.content.sha;
       state.operators = next;
-      lsSet(LS.cache, JSON.stringify(next));
       renderAll();
     });
   }
@@ -388,14 +389,25 @@
     msg.textContent = 'Connecting…'; msg.className = 'hint';
     load().then(function () {
       if (state.connected) { msg.textContent = 'Connected. ' + state.operators.length + ' operators loaded.'; msg.className = 'hint ok'; fillSettings(); }
-      else { msg.textContent = 'Could not connect; see the message at the top.'; msg.className = 'hint err'; }
+      else { msg.textContent = ''; }
     });
   });
-  $('s-forget').addEventListener('click', function () {
-    lsSet(LS.token, null); $('s-token').value = '';
-    state.connected = false;
-    $('settings-msg').textContent = 'Token removed from this browser.'; $('settings-msg').className = 'hint';
-    renderAll();
+  function forgetAndLock() {
+    lsSet(LS.token, null); $('s-token').value = ''; $('settings-msg').textContent = '';
+    showView('generate');
+    lock('Locked. Token removed from this browser.');
+    $('lock-msg').className = 'hint';
+  }
+  $('s-forget').addEventListener('click', forgetAndLock);
+  $('lock-btn').addEventListener('click', forgetAndLock);
+  $('lock-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var tok = $('lock-token').value.trim();
+    if (!tok) { $('lock-msg').textContent = 'Enter your token.'; $('lock-msg').className = 'hint err'; return; }
+    lsSet(LS.token, tok);
+    $('lock-msg').textContent = 'Checking…'; $('lock-msg').className = 'hint';
+    $('lock-submit').disabled = true;
+    load();
   });
 
   // ---------- generate controls ----------

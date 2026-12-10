@@ -10,7 +10,19 @@
 <link rel="stylesheet" href="style.css">
 <script>try{var t=localStorage.getItem('ldg.theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
 </head>
-<body>
+<body class="is-locked">
+<section id="lock" aria-labelledby="lock-title">
+  <form class="lock-card" id="lock-form" novalidate>
+    <div class="logo">LD</div>
+    <h1 id="lock-title">LD Generator</h1>
+    <div class="field">
+      <label for="lock-token">Access token</label>
+      <input id="lock-token" class="mono" type="password" autocomplete="off" spellcheck="false">
+    </div>
+    <button type="submit" class="btn primary" id="lock-submit">Unlock</button>
+    <span class="hint" id="lock-msg" role="status"></span>
+  </form>
+</section>
 <header class="topbar">
   <div class="wrap topbar-inner">
     <div class="brand">
@@ -26,6 +38,9 @@
       <button type="button" class="tab" data-view="database">Operators database</button>
       <button type="button" class="tab" data-view="settings">Settings</button>
     </nav>
+    <button type="button" class="theme-btn" id="lock-btn" aria-label="Lock and forget token" title="Lock">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+    </button>
     <button type="button" class="theme-btn" id="theme-btn" aria-label="Switch to light theme" title="Switch theme">
       <svg id="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
       <svg id="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>

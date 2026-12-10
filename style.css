@@ -136,3 +136,11 @@ td.empty-row{text-align:center;color:var(--muted);padding:28px}
 .label-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .link-btn{background:none;border:0;color:var(--link);font-size:12px;font-weight:500;cursor:pointer;padding:6px 4px;min-height:32px}
 .link-btn:hover{color:var(--link-hover)}
+
+/* lock screen: nothing else renders until a working token is in */
+body.is-locked .topbar,body.is-locked main,body.is-locked #banner{display:none!important}
+body:not(.is-locked) #lock{display:none}
+#lock{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+.lock-card{width:100%;max-width:360px;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:28px;display:flex;flex-direction:column;gap:16px}
+.lock-card .logo{width:40px;height:40px;font-size:14px}
+.lock-card .btn{height:44px}
