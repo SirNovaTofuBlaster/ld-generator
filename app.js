@@ -487,9 +487,10 @@
   function renderAffParam() {
     var o = affFormOperator(), ps = $('a-param');
     ps.innerHTML = '';
-    var keys = o ? opParamKeys(o) : [], det = detectParam(o);
+    // Only affiliate-type settings that already exist in the loader; nothing is ever added to a loader without one.
+    var keys = o ? opParamKeys(o).filter(function (k) { return AFF_KEYS.indexOf(k.toLowerCase()) !== -1; }) : [], det = detectParam(o);
     if (!keys.length) {
-      ps.appendChild(el('option', { value: '', text: 'No settings in this loader' }));
+      ps.appendChild(el('option', { value: '', text: 'No affiliate in this loader' }));
       ps.disabled = true; $('a-submit').disabled = true;
     } else {
       ps.disabled = false; $('a-submit').disabled = false;
