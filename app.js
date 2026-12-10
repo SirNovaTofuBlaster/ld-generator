@@ -794,20 +794,22 @@
 
   $('games-form').addEventListener('submit', function (e) {
     e.preventDefault();
+    // Never blocks: adds whatever is new, skips the rest, and says what happened.
     var raw = $('g-new').value.split(/[\r\n,]+/).map(function (x) { return x.trim(); }).filter(Boolean);
-    if (!raw.length) return gMsg('Paste at least one game ID.', 'err');
-    var bad = raw.filter(function (x) { return !SAFE_ID.test(x); });
-    if (bad.length) return gMsg('Not URL-safe, nothing saved: ' + bad.slice(0, 5).join(', ') + (bad.length > 5 ? ' and ' + (bad.length - 5) + ' more' : '') + '.', 'err');
-    var have = {}; state.games.forEach(function (g) { have[g.toLowerCase()] = g; });
-    var add = [], skipped = [], clash = [];
-    raw.forEach(function (x) {
-      var k = x.toLowerCase();
-      if (have[k] === x) skipped.push(x);
-      else if (have[k]) clash.push(x + ' (list has ' + have[k] + ')');
-      else { add.push(x); have[k] = x; }
+    if (!raw.length) return gMsg('');
+    var have = {}; state.games.forEach(function (g) { have[g.toLowerCase()] = true; });
+    var add = [], skipped = 0, invalid = [];
+    raw.forEach(function (typed) {
+      var x = 'BP_' + typed.replace(/^bp_/i, ''), k = x.toLowerCase();
+      if (!SAFE_ID.test(x)) { invalid.push(typed); return; }
+      if (have[k]) { skipped++; return; }
+      add.push(x); have[k] = true;
     });
-    if (clash.length) return gMsg('Same name with different capitals already in the list, nothing saved: ' + clash.slice(0, 3).join(', ') + '.', 'err');
-    if (!add.length) return gMsg('All of those are already in the list.', '');
+    var note = function () {
+      return (skipped ? skipped + (skipped === 1 ? ' was' : ' were') + ' already in the list. ' : '') +
+        (invalid.length ? 'Skipped ' + invalid.length + ' with spaces or symbols: ' + invalid.slice(0, 3).join(', ') + (invalid.length > 3 ? '…' : '') + '.' : '');
+    };
+    if (!add.length) { $('g-new').value = ''; return gMsg(('Nothing new to add. ' + note()).trim(), ''); }
     // Insert each new ID in alphabetical position without reordering the existing list.
     var next = state.games.slice();
     add.forEach(function (x) {
@@ -821,7 +823,7 @@
       $('g-new').value = '';
       $('g-filter').value = add.length === 1 ? add[0] : '';
       renderGamesDb();
-      gMsg('Added ' + add.length + (add.length === 1 ? ' game' : ' games') + (skipped.length ? '; ' + skipped.length + ' already in the list.' : '.'), 'ok');
+      gMsg(('Added ' + add.length + (add.length === 1 ? ' game. ' : ' games. ') + note()).trim(), 'ok');
     }, function (err) { gMsg(err.message, 'err'); }).then(function () { btn.disabled = false; });
   });
   $('g-filter').addEventListener('input', renderGamesDb);
