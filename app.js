@@ -88,9 +88,17 @@
     return e.length ? e : ['prod', 'staging'];
   }
   function affEnvsLabel(envs) { return envs.length === 2 ? 'staging and live' : envs[0] === 'staging' ? 'staging only' : 'live only'; }
+  // Settings that take the same value as the affiliate (e.g. Bet 365: region= follows affiliate=).
+  function alsoKeys(o) { return o && Array.isArray(o.affiliateAlsoSets) ? o.affiliateAlsoSets.filter(Boolean) : []; }
+  function applyAffiliate(o, t, aff) {
+    t = setParam(t, detectParam(o), aff);
+    alsoKeys(o).forEach(function (k) { t = setParam(t, k, aff); });
+    return t;
+  }
+  function paramsLabel(o) { return [detectParam(o)].concat(alsoKeys(o)).map(function (k) { return k + '='; }).join(' + '); }
   function effectiveTemplate(o, env, aff) {
     var t = o ? (o[env] || '') : '';
-    return aff && affEnvs(o).indexOf(env) !== -1 ? setParam(t, detectParam(o), aff) : t;
+    return aff && affEnvs(o).indexOf(env) !== -1 ? applyAffiliate(o, t, aff) : t;
   }
 
   function b64encode(str) {
@@ -384,7 +392,7 @@
     if (!op || (!param && !list.length)) { field.hidden = true; state.affiliate = ''; return; }
     field.hidden = false;
     var envs = affEnvs(op);
-    $('aff-label').textContent = param ? 'Affiliate (' + param + '=' + (envs.length < 2 ? ', ' + affEnvsLabel(envs) : '') + ')' : 'Affiliate';
+    $('aff-label').textContent = param ? 'Affiliate (' + paramsLabel(op) + (envs.length < 2 ? ', ' + affEnvsLabel(envs) : '') + ')' : 'Affiliate';
     var cur = envs.filter(function (e) { return op[e] && getParam(op[e], param) !== null; })
       .map(function (e) { return (e === 'prod' ? 'prod ' : 'staging ') + getParam(op[e], param); });
     var sel = $('aff'); sel.innerHTML = '';
@@ -455,7 +463,7 @@
       ]));
     });
     return el('div', { class: 'affs' }, [
-      el('div', { class: 'affs-head' }, ['Affiliates · ', el('code', { text: param ? param + '=' : 'no parameter chosen' }), ' · ' + affEnvsLabel(envs)]),
+      el('div', { class: 'affs-head' }, ['Affiliates · ', el('code', { text: param ? paramsLabel(o) : 'no parameter chosen' }), ' · ' + affEnvsLabel(envs)]),
       el('div', { class: 'aff-chips' }, chips)
     ]);
   }
@@ -477,7 +485,7 @@
       var v = getParam(o[e], param);
       if (v === null) return;
       if (v !== a.value && old.indexOf(v) === -1) old.push(v);
-      changes[e] = setParam(o[e], param, a.value);
+      changes[e] = applyAffiliate(o, o[e], a.value);
     });
     if (!Object.keys(changes).length) return banner('err', o.name + "'s loaders have no " + param + '= to change.');
     if (!window.confirm('Change ' + o.name + "'s saved loaders to " + param + '=' + a.value + '?' + (old.length ? '\n\nThe current value (' + old.join(', ') + ') will stay in the affiliate list.' : ''))) return;
@@ -523,7 +531,9 @@
       if (!o[e]) return;
       var cur = getParam(o[e], key), lbl = e === 'prod' ? 'Production: ' : 'Staging:    ';
       if (envs.indexOf(e) === -1) { lines.push(lbl + (cur === null ? '' : key + '=' + cur + '  ') + '(not changed)'); return; }
-      lines.push(lbl + (cur === null ? 'no ' + key + '= (left as it is)' : key + '=' + cur + (v ? '  →  ' + key + '=' + v : '')));
+      var also = key === detectParam(o) ? alsoKeys(o).filter(function (k) { return getParam(o[e], k) !== null; }) : [];
+      lines.push(lbl + (cur === null ? 'no ' + key + '= (left as it is)' : key + '=' + cur + (v ? '  →  ' + key + '=' + v : ''))
+        + also.map(function (k) { return '\n            ' + k + '=' + getParam(o[e], k) + (v ? '  →  ' + k + '=' + v : ''); }).join(''));
     });
     box.textContent = lines.join('\n'); box.hidden = !lines.length;
   }
