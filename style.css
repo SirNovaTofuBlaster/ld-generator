@@ -144,3 +144,10 @@ body:not(.is-locked) #lock{display:none}
 .lock-card{width:100%;max-width:360px;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:28px;display:flex;flex-direction:column;gap:16px}
 .lock-card .logo{width:40px;height:40px;font-size:14px}
 .lock-card .btn{height:44px}
+
+/* games database */
+.game-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:6px}
+.game-list li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 4px 4px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);min-height:44px}
+.game-list li span{font-family:"JetBrains Mono",monospace;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.game-list li.just-added{border-color:var(--ok-dot)}
+.game-list .btn.sm{height:34px;flex:none}

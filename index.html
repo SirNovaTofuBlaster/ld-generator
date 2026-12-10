@@ -36,6 +36,7 @@
     <nav class="tabs" aria-label="Sections">
       <button type="button" class="tab is-on" data-view="generate">Generate</button>
       <button type="button" class="tab" data-view="database">Operators database</button>
+      <button type="button" class="tab" data-view="games">Games</button>
       <button type="button" class="tab" data-view="settings">Settings</button>
     </nav>
     <button type="button" class="theme-btn" id="lock-btn" aria-label="Lock and forget token" title="Lock">
@@ -162,6 +163,38 @@
         <span class="chip" id="db-status">Not connected</span>
       </div>
       <div id="op-list" class="op-list"></div>
+    </div>
+  </section>
+
+  <!-- GAMES -->
+  <section id="view-games" class="view" hidden>
+    <form class="card" id="games-form" novalidate>
+      <h1>Add games</h1>
+      <div class="field">
+        <label for="g-new">Game IDs</label>
+        <textarea id="g-new" class="mono" rows="5" spellcheck="false" placeholder="One per line, or comma separated&#10;BP_NewGame92&#10;BP_NewGame95"></textarea>
+        <span class="hint">Saved exactly as typed, capitalisation kept. Letters, numbers, _ - . ~ only. Games already in the list are skipped.</span>
+      </div>
+      <div class="row-between">
+        <span class="hint" id="g-msg" role="status"></span>
+        <button type="submit" class="btn primary" id="g-submit">Add games</button>
+      </div>
+    </form>
+
+    <div class="card">
+      <div class="row-between">
+        <div>
+          <h2>Games</h2>
+          <div class="muted">The list the Find a game search uses.</div>
+        </div>
+        <span class="chip on" id="g-chip">0 games</span>
+      </div>
+      <div class="field">
+        <label for="g-filter">Filter</label>
+        <input id="g-filter" type="search" placeholder="Type to narrow, e.g. goonies" autocomplete="off" spellcheck="false">
+      </div>
+      <ul class="game-list" id="g-list" aria-label="Games"></ul>
+      <span class="hint" id="g-more"></span>
     </div>
   </section>
 

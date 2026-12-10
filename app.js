@@ -12,6 +12,8 @@
   var state = {
     operators: [],
     games: [],
+    gamesSha: null,
+    justAdded: {},
     sha: null,
     connected: false,
     env: lsGet(LS.env) || 'both',
@@ -136,10 +138,10 @@
 
   // Locked: wipe everything from the page and show only the token box.
   function lock(msg) {
-    state.connected = false; state.operators = []; state.games = []; state.sha = null; state.rows = [];
+    state.connected = false; state.operators = []; state.games = []; state.sha = null; state.gamesSha = null; state.rows = [];
     lsSet(LS.cache, null); lsSet(LS.games, null); // remove copies older versions kept on this device
     document.body.classList.add('is-locked');
-    ['rows', 'op-list', 'tpl-list', 'game-results', 'op'].forEach(function (i) { $(i).innerHTML = ''; });
+    ['rows', 'op-list', 'tpl-list', 'game-results', 'op', 'g-list'].forEach(function (i) { $(i).innerHTML = ''; });
     $('ids').value = ''; $('game-search').value = '';
     var m = $('lock-msg'); m.textContent = msg || ''; m.className = 'hint' + (msg ? ' err' : '');
     $('lock-submit').disabled = false;
@@ -151,19 +153,51 @@
   }
 
   // games.json sits next to operators.json in the data repo: {"games": ["BP_...", ...]}
+  function gamesSettings(s) {
+    s = s || settings();
+    return { repo: s.repo, token: s.token, path: s.path.replace(/[^/]*$/, 'games.json') };
+  }
   function loadGames(s) {
-    var gs = { repo: s.repo, token: s.token, path: s.path.replace(/[^/]*$/, 'games.json') };
+    var gs = gamesSettings(s);
     return fetch(apiUrl(gs) + '?t=' + Date.now(), { headers: headers(gs), cache: 'no-store' })
-      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (r) {
+        if (r.status === 404) return null; // no games.json yet: the first save creates it
+        if (!r.ok) throw new Error(r.status);
+        return r.json();
+      })
       .then(function (j) {
-        var data = JSON.parse(b64decode(j.content));
+        var data = j ? JSON.parse(b64decode(j.content)) : { games: [] };
         state.games = Array.isArray(data.games) ? data.games : [];
-        renderGameCount();
+        state.gamesSha = j ? j.sha : null;
+        renderGameCount(); renderGamesDb();
       })
       .catch(function () {
-        state.games = [];
-        renderGameCount('Could not load games.json from the data repo.');
+        state.games = []; state.gamesSha = null;
+        renderGameCount('Could not load games.json from the data repo.'); renderGamesDb();
       });
+  }
+  function saveGames(next, message) {
+    var gs = gamesSettings();
+    if (!state.connected) return Promise.reject(new Error('Not connected.'));
+    var body = JSON.stringify({ games: next }, null, 1) + '\n';
+    var payload = { message: message, content: b64encode(body) };
+    if (state.gamesSha) payload.sha = state.gamesSha;
+    return fetch(apiUrl(gs), {
+      method: 'PUT',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, headers(gs)),
+      body: JSON.stringify(payload)
+    }).then(function (r) {
+      if (r.status === 409 || r.status === 422) {
+        return loadGames(settings()).then(function () { throw new Error('The game list changed somewhere else, so it has been reloaded. Please make your change again.'); });
+      }
+      if (r.status === 403 || r.status === 401) throw new Error('The token can read but not save. Give it Contents: Read and write on the data repo.');
+      if (!r.ok) throw new Error('GitHub returned ' + r.status + ' while saving.');
+      return r.json();
+    }).then(function (j) {
+      state.gamesSha = j.content.sha;
+      state.games = next;
+      renderGameCount(); renderGamesDb();
+    });
   }
 
   function save(next, message) {
@@ -190,7 +224,7 @@
 
   // ---------- views ----------
   function showView(name) {
-    ['generate', 'database', 'settings'].forEach(function (v) { $('view-' + v).hidden = v !== name; });
+    ['generate', 'database', 'games', 'settings'].forEach(function (v) { $('view-' + v).hidden = v !== name; });
     document.querySelectorAll('.tab').forEach(function (t) { t.classList.toggle('is-on', t.dataset.view === name); });
   }
 
@@ -540,6 +574,70 @@
     } else if (e.key === 'Escape') { closeResults(); }
   });
   $('ids-clear').addEventListener('click', function () { $('ids').value = ''; renderGenerate(); $('ids').focus(); });
+
+  // ---------- games database ----------
+  var GAME_LIMIT = 300;
+  function cmpGame(a, b) { return a.localeCompare(b, 'en', { sensitivity: 'base', numeric: false }); }
+  function gMsg(text, kind) { var m = $('g-msg'); m.textContent = text; m.className = 'hint' + (kind ? ' ' + kind : ''); }
+
+  function renderGamesDb() {
+    var n = state.games.length;
+    $('g-chip').textContent = n.toLocaleString('en-GB') + (n === 1 ? ' game' : ' games');
+    var q = normGame($('g-filter').value);
+    var list = q ? state.games.filter(function (g) { return normGame(g).indexOf(q) !== -1; }) : state.games;
+    var shown = list.slice(0, GAME_LIMIT);
+    var ul = $('g-list'); ul.innerHTML = '';
+    shown.forEach(function (g) {
+      ul.appendChild(el('li', { class: state.justAdded[g] ? 'just-added' : '' }, [
+        el('span', { text: g, title: g }),
+        el('button', { type: 'button', class: 'btn sm danger', text: 'Remove', 'aria-label': 'Remove ' + g, onclick: function () { removeGame(g); } })
+      ]));
+    });
+    $('g-more').textContent = !n ? 'No games yet. Add some above.'
+      : !list.length ? 'No games match that filter.'
+      : list.length > GAME_LIMIT ? 'Showing ' + GAME_LIMIT + ' of ' + list.length.toLocaleString('en-GB') + '. Type in the filter to narrow it down.'
+      : (q ? list.length + ' matching.' : '');
+  }
+
+  function removeGame(g) {
+    if (!window.confirm('Remove ' + g + ' from the game list?')) return;
+    var next = state.games.filter(function (x) { return x !== g; });
+    saveGames(next, 'Remove game ' + g).then(function () { gMsg('Removed ' + g + '.', 'ok'); }, function (e) { gMsg(e.message, 'err'); });
+  }
+
+  $('games-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var raw = $('g-new').value.split(/[\r\n,]+/).map(function (x) { return x.trim(); }).filter(Boolean);
+    if (!raw.length) return gMsg('Paste at least one game ID.', 'err');
+    var bad = raw.filter(function (x) { return !SAFE_ID.test(x); });
+    if (bad.length) return gMsg('Not URL-safe, nothing saved: ' + bad.slice(0, 5).join(', ') + (bad.length > 5 ? ' and ' + (bad.length - 5) + ' more' : '') + '.', 'err');
+    var have = {}; state.games.forEach(function (g) { have[g.toLowerCase()] = g; });
+    var add = [], skipped = [], clash = [];
+    raw.forEach(function (x) {
+      var k = x.toLowerCase();
+      if (have[k] === x) skipped.push(x);
+      else if (have[k]) clash.push(x + ' (list has ' + have[k] + ')');
+      else { add.push(x); have[k] = x; }
+    });
+    if (clash.length) return gMsg('Same name with different capitals already in the list, nothing saved: ' + clash.slice(0, 3).join(', ') + '.', 'err');
+    if (!add.length) return gMsg('All of those are already in the list.', '');
+    // Insert each new ID in alphabetical position without reordering the existing list.
+    var next = state.games.slice();
+    add.forEach(function (x) {
+      var i = 0; while (i < next.length && cmpGame(next[i], x) < 0) i++;
+      next.splice(i, 0, x);
+    });
+    var btn = $('g-submit'); btn.disabled = true;
+    var msg = add.length === 1 ? 'Add game ' + add[0] : 'Add ' + add.length + ' games';
+    saveGames(next, msg).then(function () {
+      state.justAdded = {}; add.forEach(function (x) { state.justAdded[x] = true; });
+      $('g-new').value = '';
+      $('g-filter').value = add.length === 1 ? add[0] : '';
+      renderGamesDb();
+      gMsg('Added ' + add.length + (add.length === 1 ? ' game' : ' games') + (skipped.length ? '; ' + skipped.length + ' already in the list.' : '.'), 'ok');
+    }, function (err) { gMsg(err.message, 'err'); }).then(function () { btn.disabled = false; });
+  });
+  $('g-filter').addEventListener('input', renderGamesDb);
 
   // ---------- theme ----------
   function applyTheme(t) {
