@@ -166,3 +166,9 @@ body:not(.is-locked) #lock{display:none}
 .aff-chip button:hover{background:var(--surface-3)}
 .aff-chip button.x{color:var(--danger-text);border-color:var(--danger-border)}
 #a-preview{white-space:pre-wrap}
+
+/* per-row copy */
+.c-copy{width:1%}
+td.copy-cell{white-space:nowrap;vertical-align:middle}
+td.copy-cell .btn{min-width:72px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}

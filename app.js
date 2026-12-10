@@ -347,7 +347,7 @@
     var rows = state.rows = computeRows();
     var tb = $('rows'); tb.innerHTML = '';
     if (!rows.length) {
-      tb.appendChild(el('tr', null, [el('td', { class: 'empty-row', colspan: '5', text: 'Paste one or more game IDs on the left to build their links.' })]));
+      tb.appendChild(el('tr', null, [el('td', { class: 'empty-row', colspan: '6', text: 'Paste one or more game IDs on the left to build their links.' })]));
     }
     rows.forEach(function (r) {
       var linkCell = r.url
@@ -359,7 +359,11 @@
         el('td', { text: envLabel(r.env) }),
         el('td', { class: 'link' }, [linkCell]),
         el('td', { class: 'len', text: r.url ? String(r.url.length) : '—' }),
-        el('td', null, [el('span', { class: 'badge ' + r.kind, text: badgeText })])
+        el('td', null, [el('span', { class: 'badge ' + r.kind, text: badgeText })]),
+        el('td', { class: 'copy-cell' }, [r.url
+          ? el('button', { type: 'button', class: 'btn sm', text: 'Copy', 'aria-label': 'Copy link for ' + r.id + ' (' + envLabel(r.env) + ')',
+              onclick: function (ev) { copyRich(htmlTable([[linkHtml(r.url)]]), r.url, ev.currentTarget); } })
+          : null])
       ]));
     });
     var good = rows.filter(function (r) { return r.url; }).length;
