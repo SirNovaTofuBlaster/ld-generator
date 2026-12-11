@@ -198,3 +198,5 @@ details.affs .aff-chips{max-height:320px;overflow-y:auto;padding-top:4px}
 .combo-list li.active,.combo-list li:hover{background:var(--accent-soft);color:var(--accent-soft-text)}
 .combo-list li.none{cursor:default;color:var(--muted)}
 .combo-list li.none:hover{background:transparent;color:var(--muted)}
+
+#aff-hint{color:var(--text-2)}

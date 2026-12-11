@@ -421,7 +421,9 @@
         : notOn.length ? state.affiliate + ' is only on ' + envTag(envs) + ', so ' + (notOn[0] === 'prod' ? 'live' : 'staging') + ' links stay as saved.'
         : '';
     }
-    $('aff-hint').textContent = hint;
+    // An operator can carry a short note about its affiliates (e.g. Betfair_Sky: "Sky Panels").
+    var note = op.affiliateNote ? String(op.affiliateNote) : '';
+    $('aff-hint').textContent = [note, hint].filter(Boolean).join(' · ');
   }
 
   // Excel cell: HYPERLINK formula when it fits, otherwise the full URL as text. Blank stays blank.
@@ -486,7 +488,7 @@
     // Collapsed by default; stays open across re-renders once the user opens it.
     var d = el('details', { class: 'affs' }, [
       el('summary', { class: 'affs-head' }, ['Affiliates (' + list.length + ') · ',
-        el('code', { text: param ? paramsLabel(o) : 'no parameter chosen' }), ' · ' + nLive + ' live · ' + nStg + ' staging']),
+        el('code', { text: param ? paramsLabel(o) : 'no parameter chosen' }), ' · ' + nLive + ' live · ' + nStg + ' staging' + (o.affiliateNote ? ' · ' + o.affiliateNote : '')]),
       el('div', { class: 'aff-chips' }, chips)
     ]);
     if (openAffs[o.id]) d.open = true;
