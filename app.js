@@ -94,7 +94,16 @@
   function affEnvsLabel(envs) { return envs.length === 2 ? 'staging and live' : envs[0] === 'staging' ? 'staging only' : 'live only'; }
   // Settings that take the same value as the affiliate (e.g. Bet 365: region= follows affiliate=).
   function alsoKeys(o) { return o && Array.isArray(o.affiliateAlsoSets) ? o.affiliateAlsoSets.filter(Boolean) : []; }
+  // For operators whose loaders don't have the affiliate setting at all (e.g. GVC and BrandId=),
+  // affiliateAddIfMissing adds it, just before the game ID, only when an affiliate is picked.
+  function insertParam(t, key, value) {
+    var i = t.indexOf(PLACEHOLDER);
+    if (i === -1 || t.indexOf('?') === -1 || !key) return t;
+    var start = Math.max(t.lastIndexOf('&', i), t.lastIndexOf('?', i)) + 1;
+    return t.slice(0, start) + key + '=' + value + '&' + t.slice(start);
+  }
   function applyAffiliate(o, t, aff) {
+    if (o.affiliateAddIfMissing && getParam(t, detectParam(o)) === null) t = insertParam(t, detectParam(o), aff);
     t = setParam(t, detectParam(o), aff);
     alsoKeys(o).forEach(function (k) { t = setParam(t, k, aff); });
     return t;
@@ -415,7 +424,7 @@
     var hint = '';
     if (state.affiliate) {
       var envs = envsForValue(op, state.affiliate);
-      var missing = shown.filter(function (e) { return envs.indexOf(e) !== -1 && op[e] && getParam(op[e], param) === null; });
+      var missing = op.affiliateAddIfMissing ? [] : shown.filter(function (e) { return envs.indexOf(e) !== -1 && op[e] && getParam(op[e], param) === null; });
       var notOn = shown.filter(function (e) { return envs.indexOf(e) === -1 && op[e]; });
       hint = missing.length ? 'The ' + missing.join(' and ') + ' loader has no ' + param + '= so it is left as it is.'
         : notOn.length ? state.affiliate + ' is only on ' + envTag(envs) + ', so ' + (notOn[0] === 'prod' ? 'live' : 'staging') + ' links stay as saved.'
@@ -511,8 +520,8 @@
     var changes = {}, old = [], oldEnvs = {};
     entryEnvs(o, a).forEach(function (e) {
       var v = getParam(o[e], param);
-      if (v === null) return;
-      if (v !== a.value) { if (old.indexOf(v) === -1) old.push(v); (oldEnvs[v] = oldEnvs[v] || []).push(e); }
+      if (v === null && !(o.affiliateAddIfMissing && o[e])) return;
+      if (v !== null && v !== a.value) { if (old.indexOf(v) === -1) old.push(v); (oldEnvs[v] = oldEnvs[v] || []).push(e); }
       changes[e] = applyAffiliate(o, o[e], a.value);
     });
     if (!Object.keys(changes).length) return banner('err', o.name + "'s loaders have no " + param + '= to change.');
@@ -547,6 +556,7 @@
     // ...plus whatever setting the operator's affiliates already use (e.g. Betfair_Sky: productName=).
     var det = detectParam(o);
     var keys = o ? opParamKeys(o).filter(function (k) { return AFF_KEYS.indexOf(k.toLowerCase()) !== -1 || k === det; }) : [];
+    if (o && o.affiliateAddIfMissing && det && keys.indexOf(det) === -1) keys.unshift(det);
     if (!keys.length) {
       ps.appendChild(el('option', { value: '', text: 'No affiliate in this loader' }));
       ps.disabled = true; $('a-submit').disabled = true;
@@ -567,7 +577,9 @@
       var cur = getParam(o[e], key), lbl = e === 'prod' ? 'Production: ' : 'Staging:    ';
       if (envs.indexOf(e) === -1) { lines.push(lbl + (cur === null ? '' : key + '=' + cur + '  ') + '(not changed)'); return; }
       var also = key === detectParam(o) ? alsoKeys(o).filter(function (k) { return getParam(o[e], k) !== null; }) : [];
-      lines.push(lbl + (cur === null ? 'no ' + key + '= (left as it is)' : key + '=' + cur + (v ? '  →  ' + key + '=' + v : ''))
+      var adds = cur === null && o.affiliateAddIfMissing && key === detectParam(o);
+      lines.push(lbl + (adds ? 'no ' + key + '= now' + (v ? '  →  ' + key + '=' + v + ' (added before the game ID)' : ', added when picked')
+        : cur === null ? 'no ' + key + '= (left as it is)' : key + '=' + cur + (v ? '  →  ' + key + '=' + v : ''))
         + also.map(function (k) { return '\n            ' + k + '=' + getParam(o[e], k) + (v ? '  →  ' + k + '=' + v : ''); }).join(''));
     });
     box.textContent = lines.join('\n'); box.hidden = !lines.length;
