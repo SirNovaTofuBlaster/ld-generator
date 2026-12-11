@@ -186,3 +186,15 @@ details.affs .aff-chips{max-height:320px;overflow-y:auto;padding-top:4px}
 .aff-chip .e{font-size:11px;padding:2px 6px;border-radius:999px;border:1px solid var(--border-strong);color:var(--muted)}
 .aff-chip .e-staging{color:var(--warn-text);border-color:var(--warn-border)}
 .aff-chip .e-prod{color:var(--ok-text);border-color:var(--ok-dot)}
+
+/* searchable dropdowns (Operator, Affiliate) */
+.native-hidden{display:none!important}
+.combo-sel{position:relative}
+.combo-input{width:100%;padding-right:36px;cursor:pointer;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:calc(100% - 18px) 50%,calc(100% - 13px) 50%;background-size:5px 5px,5px 5px;background-repeat:no-repeat}
+.combo-input:focus{cursor:text}
+.combo-list{position:absolute;top:100%;left:0;right:0;z-index:40;margin:4px 0 0;padding:4px;list-style:none;max-height:340px;overflow-y:auto;overscroll-behavior:contain;background:var(--surface);border:1px solid var(--border-strong);border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,.35)}
+.combo-list li{padding:8px 10px;border-radius:6px;font-size:13.5px;color:var(--text);cursor:pointer;min-height:36px;display:flex;align-items:center}
+.combo-list li.current{font-weight:600}
+.combo-list li.active,.combo-list li:hover{background:var(--accent-soft);color:var(--accent-soft-text)}
+.combo-list li.none{cursor:default;color:var(--muted)}
+.combo-list li.none:hover{background:transparent;color:var(--muted)}

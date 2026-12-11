@@ -314,6 +314,7 @@
     if (!state.operators.length) {
       sel.appendChild(el('option', { value: '', text: 'No operators yet' }));
       sel.disabled = true;
+      if (opCombo) opCombo.refresh();
       return;
     }
     sel.disabled = false;
@@ -324,6 +325,7 @@
     var op = currentOperator();
     sel.value = op ? op.id : '';
     state.operatorId = sel.value;
+    if (opCombo) opCombo.refresh();
   }
 
   function envList() { return state.env === 'both' ? ['prod', 'staging'] : [state.env]; }
@@ -409,6 +411,7 @@
     });
     if (state.affiliate && !options.some(function (a) { return a.value === state.affiliate; })) state.affiliate = '';
     sel.value = state.affiliate;
+    if (affCombo) affCombo.refresh();
     var hint = '';
     if (state.affiliate) {
       var envs = envsForValue(op, state.affiliate);
@@ -900,6 +903,89 @@
     }, function (err) { gMsg(err.message, 'err'); }).then(function () { btn.disabled = false; });
   });
   $('g-filter').addEventListener('input', renderGamesDb);
+
+  // ---------- searchable dropdowns ----------
+  // Puts a type-to-search list over a native <select>. The <select> stays the source of truth (its value and
+  // its change event drive everything), so the rest of the code doesn't change. Unlike the browser's own
+  // dropdown, this list doesn't close when the page scrolls, and the mouse wheel scrolls only the list.
+  function makeCombo(sel, placeholder) {
+    var wrap = el('div', { class: 'combo-sel' });
+    sel.parentNode.insertBefore(wrap, sel);
+    wrap.appendChild(sel);
+    sel.classList.add('native-hidden');
+    sel.setAttribute('aria-hidden', 'true'); sel.tabIndex = -1;
+    var listId = sel.id + '-options';
+    var input = el('input', { type: 'text', id: sel.id + '-search', class: 'combo-input', role: 'combobox', 'aria-expanded': 'false',
+      'aria-controls': listId, 'aria-autocomplete': 'list', autocomplete: 'off', spellcheck: 'false' });
+    var list = el('ul', { id: listId, class: 'combo-list', role: 'listbox' });
+    list.hidden = true;
+    wrap.appendChild(input); wrap.appendChild(list);
+    var lbl = document.querySelector('label[for="' + sel.id + '"]');
+    if (lbl) lbl.htmlFor = input.id;
+    var shown = [], active = -1;
+    var norm = function (x) { return String(x).toLowerCase().replace(/[^a-z0-9]/g, ''); };
+    function label() { var o = sel.options[sel.selectedIndex]; return o ? o.textContent : ''; }
+    function close() {
+      list.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); active = -1;
+      input.value = label(); input.placeholder = placeholder;
+    }
+    function render(q) {
+      var nq = norm(q);
+      // Best matches first: the name itself (text before "  (" or " · ") equal to what was typed, then names
+      // that start with it, then names that contain it anywhere; otherwise the list keeps its order.
+      var scored = [];
+      Array.prototype.forEach.call(sel.options, function (o, i) {
+        if (!nq) { scored.push({ o: o, s: 0, i: i }); return; }
+        var full = norm(o.textContent), name = norm(o.textContent.split(/\s\s\(|\s·\s/)[0]);
+        if (full.indexOf(nq) === -1) return;
+        scored.push({ o: o, s: name === nq ? 0 : name.indexOf(nq) === 0 ? 1 : full.indexOf(nq) === 0 ? 2 : 3, i: i });
+      });
+      scored.sort(function (a, b) { return a.s - b.s || a.i - b.i; });
+      shown = scored.map(function (x) { return x.o; });
+      list.innerHTML = '';
+      if (!shown.length) list.appendChild(el('li', { class: 'none', text: 'No match' }));
+      shown.forEach(function (o, i) {
+        var li = el('li', { role: 'option', id: listId + '-' + i, 'aria-selected': o.value === sel.value ? 'true' : 'false',
+          class: (i === active ? 'active ' : '') + (o.value === sel.value ? 'current' : ''), text: o.textContent });
+        li.addEventListener('mousedown', function (ev) { ev.preventDefault(); pick(o.value); });
+        list.appendChild(li);
+      });
+      list.hidden = false; input.setAttribute('aria-expanded', 'true');
+      if (active >= 0) { input.setAttribute('aria-activedescendant', listId + '-' + active); var a = list.children[active]; if (a) a.scrollIntoView({ block: 'nearest' }); }
+    }
+    function openList() {
+      if (sel.disabled) return;
+      active = shown.length ? -1 : -1;
+      input.placeholder = label() || placeholder; input.value = '';
+      render('');
+      var cur = list.querySelector('li.current'); if (cur) cur.scrollIntoView({ block: 'nearest' });
+    }
+    function pick(v) {
+      if (sel.value !== v) { sel.value = v; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+      close(); input.blur();
+    }
+    input.addEventListener('focus', openList);
+    input.addEventListener('mousedown', function () { if (document.activeElement === input && list.hidden) openList(); });
+    input.addEventListener('input', function () { active = -1; render(input.value); });
+    input.addEventListener('blur', function () { setTimeout(close, 120); });
+    input.addEventListener('keydown', function (e) {
+      var n = shown.length;
+      if (e.key === 'ArrowDown') { e.preventDefault(); if (list.hidden) return openList(); active = n ? (active + 1) % n : -1; render(input.value); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); active = n ? (active - 1 + n) % n : -1; render(input.value); }
+      else if (e.key === 'Enter') { e.preventDefault(); if (n) pick(shown[active >= 0 ? active : 0].value); }
+      else if (e.key === 'Escape') { close(); input.blur(); }
+    });
+    return {
+      refresh: function () {
+        input.disabled = sel.disabled;
+        if (list.hidden) { input.value = label(); input.placeholder = placeholder; }
+        else render(input.value);
+      }
+    };
+  }
+  var opCombo = makeCombo($('op'), 'Search operators…');
+  var affCombo = makeCombo($('aff'), 'Search affiliates…');
+  opCombo.refresh(); affCombo.refresh();
 
   // ---------- theme ----------
   function applyTheme(t) {
