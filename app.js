@@ -544,7 +544,9 @@
     $('a-envs').value = 'both';
     ps.innerHTML = '';
     // Only affiliate-type settings that already exist in the loader; nothing is ever added to a loader without one.
-    var keys = o ? opParamKeys(o).filter(function (k) { return AFF_KEYS.indexOf(k.toLowerCase()) !== -1; }) : [], det = detectParam(o);
+    // ...plus whatever setting the operator's affiliates already use (e.g. Betfair_Sky: productName=).
+    var det = detectParam(o);
+    var keys = o ? opParamKeys(o).filter(function (k) { return AFF_KEYS.indexOf(k.toLowerCase()) !== -1 || k === det; }) : [];
     if (!keys.length) {
       ps.appendChild(el('option', { value: '', text: 'No affiliate in this loader' }));
       ps.disabled = true; $('a-submit').disabled = true;
