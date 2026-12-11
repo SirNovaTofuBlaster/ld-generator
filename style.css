@@ -182,3 +182,7 @@ details.affs > summary::before{content:"";width:0;height:0;border-left:5px solid
 details.affs[open] > summary::before{transform:rotate(90deg)}
 details.affs > summary:hover{color:var(--text)}
 details.affs .aff-chips{max-height:320px;overflow-y:auto;padding-top:4px}
+
+.aff-chip .e{font-size:11px;padding:2px 6px;border-radius:999px;border:1px solid var(--border-strong);color:var(--muted)}
+.aff-chip .e-staging{color:var(--warn-text);border-color:var(--warn-border)}
+.aff-chip .e-prod{color:var(--ok-text);border-color:var(--ok-dot)}
